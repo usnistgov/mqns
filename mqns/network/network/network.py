@@ -37,6 +37,7 @@ from mqns.network.network.request import Request, RequestActiveEvent, RequestIna
 from mqns.network.network.timing import TimingMode, TimingModeAsync
 from mqns.network.route import DijkstraRouteAlgorithm, RouteAlgorithm, RouteQueryResult
 from mqns.simulator import Simulator, Time
+from mqns.utils import log
 
 if TYPE_CHECKING:
     from mqns.network.fw.routing import RoutingPath
@@ -120,6 +121,22 @@ class QuantumNetwork:
 
         for req in self.requests:
             self._install_request(req)
+
+    def visualize(self) -> None:
+        if not log.vis_enabled:
+            return
+        for node in self.nodes:
+            log.vis("q.node", id=node.name, role="router" if len(node.qchannels) > 1 else "end")
+        for ch in self.qchannels:
+            log.vis("q.node", id=ch.name, role="station")
+            for node in ch.node_list:
+                log.vis("q.link", a=node.name, b=ch.name, km=ch.length / 2)
+        for ch in self.cchannels:
+            if self.controller in ch.node_list:
+                continue
+            log.vis("q.node", id=ch.name, role="channel")
+            for node in ch.node_list:
+                log.vis("q.link", a=node.name, b=ch.name, km=ch.length / 2)
 
     @property
     def controller(self) -> Controller | None:
