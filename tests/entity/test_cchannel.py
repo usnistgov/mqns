@@ -1,8 +1,9 @@
 import json
 from collections.abc import Callable, Mapping, Sequence
-from typing import Final, TypedDict, Unpack
+from typing import Final, NamedTuple, TypedDict, Unpack
 
 import pytest
+from pydantic import BaseModel
 
 from mqns.entity.cchannel import (
     ClassicChannel,
@@ -11,6 +12,7 @@ from mqns.entity.cchannel import (
     ClassicCommandModule,
     ClassicPacket,
     RecvClassicPacket,
+    classic_cmd_decoder,
     classic_cmd_handler,
 )
 from mqns.entity.node import Application, Node
@@ -132,31 +134,31 @@ class CommandAppA(ClassicCommandDispatcherMixin, Application[Node]):
         super().__init__()
         self.records = set[str]()
 
-    def save(self, pkt: ClassicPacket, msg: SimpleCommand) -> None:
-        assert pkt.cmd == (cmd := msg["cmd"])
+    def save(self, pkt: ClassicPacket, cmd: str) -> None:
+        assert pkt.cmd == cmd
         self.records.add(cmd)
 
     @classic_cmd_handler("a")
     def handle_a(self, pkt: ClassicPacket, msg: SimpleCommand) -> None:
-        self.save(pkt, msg)
+        self.save(pkt, msg["cmd"])
 
 
 class CommandAppB(CommandAppA):
     @classic_cmd_handler("b")
     def handle_b(self, pkt: ClassicPacket, msg: SimpleCommand) -> None:
-        self.save(pkt, msg)
+        self.save(pkt, msg["cmd"])
 
 
 class CommandAppC(CommandAppA):
     @classic_cmd_handler("c")
     def handle_c(self, pkt: ClassicPacket, msg: SimpleCommand) -> None:
-        self.save(pkt, msg)
+        self.save(pkt, msg["cmd"])
 
 
 class CommandAppD(CommandAppB, CommandAppC):
     @classic_cmd_handler("d")
     def handle_d(self, pkt: ClassicPacket, msg: SimpleCommand) -> None:
-        self.save(pkt, msg)
+        self.save(pkt, msg["cmd"])
 
 
 class CommandModuleE(ClassicCommandModule):
@@ -165,7 +167,7 @@ class CommandModuleE(ClassicCommandModule):
 
     @classic_cmd_handler("e")
     def handle_e(self, pkt: ClassicPacket, msg: SimpleCommand) -> None:
-        self.owner.save(pkt, msg)
+        self.owner.save(pkt, msg["cmd"])
 
 
 class CommandAppE(CommandAppA):
@@ -179,7 +181,7 @@ class CommandAppE(CommandAppA):
 class CommandModuleF(CommandModuleE):
     @classic_cmd_handler("f")
     def handle_f(self, pkt: ClassicPacket, msg: SimpleCommand) -> None:
-        self.owner.save(pkt, msg)
+        self.owner.save(pkt, msg["cmd"])
 
 
 class CommandAppF(CommandAppA):
@@ -225,3 +227,37 @@ def test_dispatch(app_type: type[CommandAppA], expected: dict[str, int]):
 
     simulator.run()
     assert a1.records == expected
+
+
+class SimpleCommandTuple(NamedTuple):
+    cmd: str
+
+
+class SimpleCommandModel(BaseModel):
+    cmd: str
+
+
+class CommandAppDecoded(CommandAppA):
+    @classic_cmd_handler("t")
+    @classic_cmd_decoder(SimpleCommandTuple)
+    def handle_t(self, pkt: ClassicPacket, msg: SimpleCommandTuple) -> None:
+        self.save(pkt, msg.cmd)
+
+    @classic_cmd_handler("m")
+    @classic_cmd_decoder(SimpleCommandModel)
+    def handle_m(self, pkt: ClassicPacket, msg: SimpleCommandModel) -> None:
+        self.save(pkt, msg.cmd)
+
+
+def test_decode():
+    simulator, a0, a1 = make_nodes(app_type=CommandAppDecoded)
+
+    def send(msg: ClassicPacket.Msg):
+        pkt = ClassicPacket(msg, src=a0.node, dest=a1.node)
+        a0.node.send_cpacket(a1.node, pkt)
+
+    send(SimpleCommandModel(cmd="t"))
+    send(SimpleCommandTuple("m")._asdict())
+
+    simulator.run()
+    assert a1.records == {"t", "m"}

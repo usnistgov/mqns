@@ -29,6 +29,8 @@ import json
 from collections.abc import Mapping
 from typing import Final, Unpack, cast, final, override
 
+from pydantic import BaseModel
+
 from mqns.entity.base_channel import BaseChannel, BaseChannelInitKwargs
 from mqns.entity.node import Node
 from mqns.simulator import Event, Time
@@ -37,6 +39,9 @@ from mqns.utils import json_default
 
 class ClassicPacket:
     """A classical packet that carries JSON-encodable ``dict`` as payload."""
+
+    type Msg = Mapping | BaseModel
+    """Message type accepted by constructor."""
 
     __slots__ = ("src", "dest", "json", "cmd")
 
@@ -49,18 +54,22 @@ class ClassicPacket:
     cmd: Final[str | None]
     """Command name, if the message contains a ``cmd`` key."""
 
-    def __init__(self, msg: Mapping, *, src: Node, dest: Node, encoded_json: str | None = None):
+    def __init__(self, msg: Msg, *, src: Node, dest: Node, encoded_json: str | None = None):
         """
         Args:
-            msg: The message content.
+            msg: The message content, either :py:class:`typing.Mapping` or :py:class:`pydantic.BaseModel`.
             src: Source node.
             dest: Destination node.
             encoded_json: Pre-encoded JSON, must match ``msg``.
         """
         self.src = src
         self.dest = dest
-        self.json = encoded_json or json.dumps(msg, default=json_default)
-        self.cmd = msg.get("cmd")
+        if isinstance(msg, BaseModel):
+            self.json = encoded_json or msg.model_dump_json()
+            self.cmd = getattr(msg, "cmd", None)
+        else:
+            self.json = encoded_json or json.dumps(msg, default=json_default)
+            self.cmd = msg.get("cmd")
 
     def get(self) -> dict:
         """Decode the message into ``dict``."""
@@ -76,7 +85,8 @@ class ClassicChannelInitKwargs(BaseChannelInitKwargs):
 
 def extract_cchannel_args(args: BaseChannelInitKwargs) -> ClassicChannelInitKwargs:
     """
-    Extract ``ClassicChannelInitKwargs``` from compatible fields of ``QuantumChannelInitKwargs``.
+    Extract :py:class:`ClassicChannelInitKwargs` from compatible fields of
+    :py:class:`~mqns.entity.qchannel.QuantumChannelInitKwargs`.
     """
     d: dict = {k: v for k, v in args.items() if k in ClassicChannelInitKwargs.__annotations__}
     return cast(ClassicChannelInitKwargs, d)
@@ -118,7 +128,7 @@ class ClassicChannel(BaseChannel[Node]):
 
 @final
 class RecvClassicPacket(Event):
-    """The event for a Node to receive a classic packet"""
+    """Event for a node to receive a classic packet."""
 
     def __init__(self, cchannel: ClassicChannel, packet: ClassicPacket, dest: Node, *, t: Time):
         super().__init__(t)

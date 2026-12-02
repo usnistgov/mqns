@@ -2,6 +2,8 @@ import re
 from collections.abc import Sequence
 from typing import Literal, NotRequired, TypedDict
 
+from pydantic import BaseModel, NonNegativeInt
+
 type MultiplexingVector = Sequence[int]
 """Multiplexing vector -- guides memory allocation in buffer-space multiplexing scheme."""
 
@@ -221,13 +223,13 @@ class PathDeleteMsg(TypedDict):
     """
 
 
-class PathReachEprCountMsg(TypedDict):
+class PathReachEprCountMsg(BaseModel):
     """
     Reaching ``epr_count`` report message from end-node forwarder to controller.
     """
 
     cmd: Literal["PATH_REACH_EPR_COUNT"]
-    req_id: int
+    req_id: NonNegativeInt
     """
     Request identifier -- nonnegative integer to identify a request between a src-dst pair.
     """

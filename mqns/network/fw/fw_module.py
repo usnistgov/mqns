@@ -96,7 +96,7 @@ class ForwarderModule(LogSelfMixin, ClassicCommandModule):
     def __repr__(self):
         return Application.__repr__(self)
 
-    def send_ctrl(self, msg: Mapping) -> None:
+    def send_ctrl(self, msg: ClassicPacket.Msg) -> None:
         """
         Send a control message to the network controller.
         """
@@ -105,7 +105,7 @@ class ForwarderModule(LogSelfMixin, ClassicCommandModule):
         self.log_debug("SEND_%s to=%s | %s", pkt.cmd, ctrl.name, pkt.json)
         self.node.send_cpacket(ctrl, pkt)
 
-    def send_msg(self, dest: Node, msg: Mapping, fp: FibPath) -> None:
+    def send_msg(self, dest: Node, msg: ClassicPacket.Msg, fp: FibPath) -> None:
         """
         Send a signaling message along the path specified in FIB path entry.
         """
