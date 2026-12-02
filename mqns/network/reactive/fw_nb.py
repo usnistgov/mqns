@@ -62,17 +62,17 @@ class ReactiveForwarderNorthbound(ForwarderNorthbound):
 
         self._link_states.clear()
 
-    @fw_control_cmd_handler("PATH_INSERT")
+    @fw_control_cmd_handler("PATH_INSERT", PathInsertMsg)
     def handle_path_insert(self, msg: PathInsertMsg) -> None:
         """Process a PATH_INSERT control command."""
         if not self.node.timing.is_routing():
             # The likely cause is setting t_rtg too short in TimingModeSync.
-            self.log_warning("PATH_INSERT(req_id=%s) ignored reason=not-routing-phase", msg["req_id"])
+            self.log_warning("PATH_INSERT(req_id=%s) ignored reason=not-routing-phase", msg.req_id)
             return
 
-        paths = [self._path_convert(inst) for inst in msg["paths"] if self.node.name in inst["route"]]
+        paths = [self._path_convert(inst) for inst in msg.paths if self.node.name in inst["route"]]
 
-        fr = FibRequest(msg["req_id"], [fp for fp, _ in paths], epr_count=msg.get("epr_count", -1))
+        fr = FibRequest(msg.req_id, [fp for fp, _ in paths], epr_count=msg.epr_count)
         self.fib.insert_req(fr)
 
         # Identify left/right channels, allocate qubits and process LinkLayer changes.

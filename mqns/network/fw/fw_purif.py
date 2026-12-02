@@ -38,21 +38,23 @@ class ForwarderPurifProc(ForwarderModule):
         )
 
         # send purif_solicit to partner
-        msg: PurifSolicitMsg = {
-            "cmd": "PURIF_SOLICIT",
-            "path_id": fp.path_id,
-            "purif_node": self.node.name,
-            "partner": partner.name,
-            "key0": unwrap_cast(mq0.partner).key,
-            "key1": unwrap_cast(mq1.partner).key,
-            "round": mq0.purif_rounds,
-        }
-        self.send_msg(partner, msg, fp)
+        self.send_msg(
+            partner,
+            PurifSolicitMsg(
+                path_id=fp.path_id,
+                purif_node=self.node.name,
+                partner=partner.name,
+                key0=unwrap_cast(mq0.partner).key,
+                key1=unwrap_cast(mq1.partner).key,
+                round=mq0.purif_rounds,
+            ),
+            fp,
+        )
 
         mq0.state = QubitState.PENDING
         self.fw.release_qubit(mq1)
 
-    @fw_signaling_cmd_handler("PURIF_SOLICIT")
+    @fw_signaling_cmd_handler("PURIF_SOLICIT", PurifSolicitMsg)
     def handle_solicit(self, msg: PurifSolicitMsg, fp: FibPath):
         """
         Process a PURIF_SOLICIT message from primary node as part of the purification protocol.
@@ -69,18 +71,18 @@ class ForwarderPurifProc(ForwarderModule):
         """
         # mq0 is the "kept" memory whose fidelity would be increased if purification succeeds
         # mq1 is the "measured" memory that is consumed during purification
-        mq0, epr0 = self.memory.read(msg["key0"], has=self.epr_type)
-        mq1, epr1 = self.memory.read(msg["key1"], has=self.epr_type, remove=True)
+        mq0, epr0 = self.memory.read(msg.key0, has=self.epr_type)
+        mq1, epr1 = self.memory.read(msg.key1, has=self.epr_type, remove=True)
         # TODO: handle the exception case when an EPR is decohered and not found in memory
         p_key0 = unwrap_cast(mq0.partner).key
         p_key1 = unwrap_cast(mq1.partner).key
 
         for mq in (mq0, mq1):
             assert mq.state is QubitState.PURIF, f"unexpected state {mq.state}"
-            assert mq.purif_rounds == msg["round"]
+            assert mq.purif_rounds == msg.round
 
-        assert msg["partner"] == self.node.name
-        primary = self.network.get_node(msg["purif_node"])
+        assert msg.partner == self.node.name
+        primary = self.network.get_node(msg.purif_node)
         self.log_debug(
             "perform purif qubit %s (F=%s) and %s (F=%s) for round %s with primary %s",
             mq0.addr,
@@ -116,16 +118,21 @@ class ForwarderPurifProc(ForwarderModule):
         self.fw.release_qubit(mq1)
 
         # send response message
-        resp: PurifResponseMsg = {
-            **msg,
-            "cmd": "PURIF_RESPONSE",
-            "key0": p_key0,
-            "key1": p_key1,
-            "result": result,
-        }
-        self.send_msg(primary, resp, fp)
+        self.send_msg(
+            primary,
+            PurifResponseMsg(
+                path_id=msg.path_id,
+                purif_node=msg.purif_node,
+                partner=msg.partner,
+                key0=p_key0,
+                key1=p_key1,
+                round=msg.round,
+                result=result,
+            ),
+            fp,
+        )
 
-    @fw_signaling_cmd_handler("PURIF_RESPONSE")
+    @fw_signaling_cmd_handler("PURIF_RESPONSE", PurifResponseMsg)
     def handle_response(self, msg: PurifResponseMsg, fp: FibPath):
         """
         Process a PURIF_RESPONSE message indicating the outcome of a purification attempt.
@@ -140,20 +147,19 @@ class ForwarderPurifProc(ForwarderModule):
 
         1. Release the qubit.
         """
-        qubit, epr = self.memory.read(msg["key0"], has=self.epr_type)
+        qubit, epr = self.memory.read(msg.key0, has=self.epr_type)
         # TODO: handle the exception case when an EPR is decohered and not found in memory
 
-        result = msg["result"]
         self.log_debug(
             "purif %s on qubit %s (F=%s) for round %s with partner %s",
-            "succeeded" if result else "failed",
+            "succeeded" if msg.result else "failed",
             qubit.addr,
             epr.fidelity,
             1 + qubit.purif_rounds,
-            msg["partner"],
+            msg.partner,
         )
 
-        if not result:  # purif failed
+        if not msg.result:  # purif failed
             self.fw.release_qubit(qubit, need_remove=True)
             return
 
@@ -162,4 +168,4 @@ class ForwarderPurifProc(ForwarderModule):
         self.fw_cnt.increment_n_purif(qubit.purif_rounds)
         qubit.purif_rounds += 1
         qubit.state = QubitState.PURIF
-        self.fw.qubit_is_purif(qubit, fp, self.network.get_node(msg["partner"]))
+        self.fw.qubit_is_purif(qubit, fp, self.network.get_node(msg.partner))

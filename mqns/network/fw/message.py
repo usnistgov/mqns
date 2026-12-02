@@ -1,8 +1,8 @@
 import re
 from collections.abc import Sequence
-from typing import Literal, NotRequired, TypedDict
+from typing import ClassVar, Literal, NotRequired, TypedDict
 
-from pydantic import BaseModel, NonNegativeInt
+from pydantic import BaseModel, NonNegativeInt, PositiveInt
 
 type MultiplexingVector = Sequence[int]
 """Multiplexing vector -- guides memory allocation in buffer-space multiplexing scheme."""
@@ -169,7 +169,7 @@ def validate_path_instructions(
             raise ValueError(f"purif segment {segment_name} does not exist in route")
 
 
-class PathInsertMsg(TypedDict):
+class PathInsertMsg(BaseModel):
     """
     Path insertion command from controller to forwarders.
 
@@ -182,8 +182,8 @@ class PathInsertMsg(TypedDict):
     This command is not allowed for any modes other than described above.
     """
 
-    cmd: Literal["PATH_INSERT"]
-    req_id: int
+    cmd: Literal["PATH_INSERT"] = "PATH_INSERT"
+    req_id: NonNegativeInt
     """
     Request identifier -- nonnegative integer to identify a request between a src-dst pair.
 
@@ -192,11 +192,11 @@ class PathInsertMsg(TypedDict):
     However, it is possible for multiple requests to have the same src-dst pair.
     """
 
-    epr_count: NotRequired[int]
+    epr_count: Literal[-1] | PositiveInt = -1
     """
     How many entangled pairs are desired.
 
-    If this is nonnegative, each end-node forwarder must send ``PathReachEprCountMsg`` when
+    If this is nonnegative, each end-node forwarder must send :py:class:`PathReachEprCountMsg` when
     sufficient quantity of entangled pairs have been delivered for consumption.
     """
 
@@ -206,7 +206,7 @@ class PathInsertMsg(TypedDict):
     """
 
 
-class PathDeleteMsg(TypedDict):
+class PathDeleteMsg(BaseModel):
     """
     Path deletion command from controller to forwarders.
 
@@ -216,8 +216,8 @@ class PathDeleteMsg(TypedDict):
     This command is not allowed for any modes other than described above.
     """
 
-    cmd: Literal["PATH_DELETE"]
-    req_id: int
+    cmd: Literal["PATH_DELETE"] = "PATH_DELETE"
+    req_id: NonNegativeInt
     """
     Request identifier -- nonnegative integer to identify a request between a src-dst pair.
     """
@@ -228,44 +228,46 @@ class PathReachEprCountMsg(BaseModel):
     Reaching ``epr_count`` report message from end-node forwarder to controller.
     """
 
-    cmd: Literal["PATH_REACH_EPR_COUNT"]
+    cmd: Literal["PATH_REACH_EPR_COUNT"] = "PATH_REACH_EPR_COUNT"
     req_id: NonNegativeInt
     """
     Request identifier -- nonnegative integer to identify a request between a src-dst pair.
     """
 
 
-class CutoffDiscardMsg(TypedDict):
-    cmd: Literal["CUTOFF_DISCARD"]
-    path_id: int
+class CutoffDiscardMsg(BaseModel):
+    cmd: Literal["CUTOFF_DISCARD"] = "CUTOFF_DISCARD"
+    path_id: NonNegativeInt
     key: str
-    round: int
+    round: Literal[-1] | NonNegativeInt
 
 
-class PurifMsgBase(TypedDict):
-    path_id: int
+class PurifMsgBase(BaseModel):
+    path_id: NonNegativeInt
     purif_node: str
     partner: str
     key0: str
     key1: str
-    round: int
+    round: NonNegativeInt
 
 
 class PurifSolicitMsg(PurifMsgBase):
-    cmd: Literal["PURIF_SOLICIT"]
+    cmd: Literal["PURIF_SOLICIT"] = "PURIF_SOLICIT"
 
 
 class PurifResponseMsg(PurifMsgBase):
-    cmd: Literal["PURIF_RESPONSE"]
+    cmd: Literal["PURIF_RESPONSE"] = "PURIF_RESPONSE"
     result: bool
 
 
-class SwapUpdateMsg(TypedDict):
+class SwapUpdateMsg(BaseModel):
     """Heralding message after swapping."""
 
-    cmd: Literal["SWAP_UPDATE"]
-    path_id: int
+    cmd: Literal["SWAP_UPDATE"] = "SWAP_UPDATE"
+    path_id: Literal[-7777] | NonNegativeInt
     """FIB entry path ID to guide classical forwarding of this message."""
+    PATH_ID_PLACEHOLDER: ClassVar[Literal[-7777]] = -7777
+    """Placeholder value for ``path_id``."""
 
     swapper: str
     """
@@ -281,10 +283,10 @@ class SwapUpdateMsg(TypedDict):
     * [1] and [3] are the corresponding qubit reservation keys.
     """
 
-    expiry: int
+    expiry: NonNegativeInt
     """
     If zero, indicates swapping failure.
     If positive, time slot of qubit decoherence based on heralded knowledge.
     """
-    q_paths: list[int]
+    q_paths: list[NonNegativeInt]
     """Possible path IDs for the entanglement between left and right ends."""

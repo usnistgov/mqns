@@ -49,15 +49,9 @@ class CutoffScheme(ForwarderModule, ABC):
         self.fw.release_qubit(qubit, need_remove=True)
 
         # Ask partner to discard secondary qubit.
-        msg: CutoffDiscardMsg = {
-            "cmd": "CUTOFF_DISCARD",
-            "path_id": fp.path_id,
-            "key": partner.key,
-            "round": round,
-        }
-        self.send_msg(partner.node, msg, fp)
+        self.send_msg(partner.node, CutoffDiscardMsg(path_id=fp.path_id, key=partner.key, round=round), fp)
 
-    @fw_signaling_cmd_handler("CUTOFF_DISCARD")
+    @fw_signaling_cmd_handler("CUTOFF_DISCARD", CutoffDiscardMsg)
     def handle_discard(self, msg: CutoffDiscardMsg, fp: FibPath):
         """
         Discard a qubit that has exceeded cutoff time at the remote forwarder.
@@ -65,11 +59,10 @@ class CutoffScheme(ForwarderModule, ABC):
         This is called by ProactiveForwarder upon receiving a CUTOFF_DISCARD message.
         """
         _ = fp
-        o_key = msg["key"]
-        round = msg["round"]
+        o_key = msg.key
 
         # Inform SwapProc.
-        if round == -1:
+        if msg.round == -1:
             self.fw.swap.handle_decohere(o_key)
 
         # Find qubit.
@@ -78,10 +71,10 @@ class CutoffScheme(ForwarderModule, ABC):
             self.log_debug("remote cutoff discard key=%s not exist", o_key)
             return
         qubit, _ = qm_tuple
-        self.log_debug("remote cutoff discard key=%s addr=%s round=%s", o_key, qubit.addr, round)
+        self.log_debug("remote cutoff discard key=%s addr=%s round=%s", o_key, qubit.addr, msg.round)
 
         # Discard secondary qubit.
-        self.fw_cnt.increment_n_cutoff(round, False)
+        self.fw_cnt.increment_n_cutoff(msg.round, False)
         self.fw.release_qubit(qubit)
 
     @abstractmethod

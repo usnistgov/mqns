@@ -1,4 +1,3 @@
-import json
 from collections.abc import Sequence
 from typing import Literal, NamedTuple, override
 
@@ -77,12 +76,7 @@ class RoutingController(ClassicCommandDispatcherMixin, Application[Controller]):
 
         self._send_path_command(
             iph,
-            PathInsertMsg(
-                cmd="PATH_INSERT",
-                req_id=req_id,
-                epr_count=epr_count,
-                paths=insts,
-            ),
+            PathInsertMsg(req_id=req_id, epr_count=epr_count, paths=insts),
         )
 
         return iph
@@ -94,18 +88,12 @@ class RoutingController(ClassicCommandDispatcherMixin, Application[Controller]):
         Args:
             iph: Return value of :py:meth:`RoutingController.path_insert`.
         """
-        self._send_path_command(
-            iph,
-            PathDeleteMsg(
-                cmd="PATH_DELETE",
-                req_id=iph.req_id,
-            ),
-        )
+        self._send_path_command(iph, PathDeleteMsg(req_id=iph.req_id))
 
     def _send_path_command(self, iph: InsertedPathHandle, msg: PathInsertMsg | PathDeleteMsg) -> None:
         req_id, node_names, nodes = iph
-        encoded_json = json.dumps(msg)
-        self.log_debug("%s #%s sendto %s | %s", msg["cmd"], req_id, node_names, encoded_json)
+        encoded_json = msg.model_dump_json()
+        self.log_debug("%s #%s sendto %s | %s", msg.cmd, req_id, node_names, encoded_json)
         for node in nodes:
             self.node.send_cpacket(node, ClassicPacket(msg, src=self.node, dest=node, encoded_json=encoded_json))
 

@@ -1,7 +1,7 @@
-from collections.abc import Callable, Mapping
-from typing import TYPE_CHECKING, Any
+from collections.abc import Callable
+from typing import TYPE_CHECKING, Any, Protocol
 
-from mqns.entity.cchannel import ClassicCommandModule, ClassicPacket, classic_cmd_handler
+from mqns.entity.cchannel import ClassicCommandModule, ClassicPacket, classic_cmd_decoder, classic_cmd_handler
 from mqns.entity.memory import QuantumMemory
 from mqns.entity.node import Application, Node, QNode
 from mqns.models.epr import Entanglement
@@ -13,17 +13,20 @@ from mqns.utils import LogSelfMixin, unwrap
 if TYPE_CHECKING:
     from mqns.network.fw.forwarder import Forwarder, ForwarderCounters
 
+type _HandlerSelf = "Forwarder|ForwarderModule"
 
-def fw_control_cmd_handler(cmd: str):
+
+def fw_control_cmd_handler[T: ClassicPacket.CommandModel](cmd: str, model: type[T]):
     """
     Method decorator for a control message handler in Forwarder.
 
-    ``handle_message(self, msg: dict) -> Any``
+    ``handle_message(self, msg: T) -> Any``
     """
 
-    def decorator(f: Callable[[Any, Any], Any]):
-        def fw_control_cmd_handler_wrapper(self: "Forwarder|ForwarderModule", pkt: ClassicPacket, msg: Mapping):
-            self.log_debug("RECV_%s from=%s | %s", cmd, pkt.src.name, msg)
+    def decorator(f: Callable[[Any, T], Any]):
+        @classic_cmd_decoder(model)
+        def fw_control_cmd_handler_wrapper(self: _HandlerSelf, pkt: ClassicPacket, msg: T):
+            self.log_debug("RECV_%s from=%s | %s", cmd, pkt.src.name, pkt.json)
             f(self, msg)
 
         return classic_cmd_handler(cmd)(fw_control_cmd_handler_wrapper)
@@ -31,30 +34,35 @@ def fw_control_cmd_handler(cmd: str):
     return decorator
 
 
-def fw_signaling_cmd_handler(cmd: str):
+class _SignalingCommandModel(ClassicPacket.CommandModel, Protocol):
+    @property
+    def path_id(self) -> int: ...
+
+
+def fw_signaling_cmd_handler[T: _SignalingCommandModel](cmd: str, model: type[T]):
     """
     Method decorator for a signaling message handler in Forwarder.
 
-    ``handle_message(self, msg: dict, fp: FibPath) -> Any``
+    ``handle_message(self, msg: T, fp: FibPath) -> Any``
     """
 
-    def decorator(f: Callable[[Any, Any, FibPath], Any]):
-        def fw_signaling_cmd_handler_wrapper(self: "Forwarder|ForwarderModule", pkt: ClassicPacket, msg: Mapping):
-            path_id: int = msg["path_id"]
+    def decorator(f: Callable[[Any, T, FibPath], Any]):
+        @classic_cmd_decoder(model)
+        def fw_signaling_cmd_handler_wrapper(self: _HandlerSelf, pkt: ClassicPacket, msg: T):
             src_name = pkt.src.name
             dest_name = pkt.dest.name
             try:
-                fp = self.fib.get_path(path_id)
+                fp = self.fib.get_path(msg.path_id)
             except LookupError:
-                self.log_debug("DROP_%s from=%s reason=no-fib-path | %s", cmd, src_name, msg)
+                self.log_debug("DROP_%s from=%s reason=no-fib-path | %s", cmd, src_name, pkt.json)
                 return
 
             if pkt.dest is self.node:
-                self.log_debug("RECV_%s from=%s | %s", cmd, src_name, msg)
+                self.log_debug("RECV_%s from=%s | %s", cmd, src_name, pkt.json)
                 f(self, msg, fp)
             else:
                 next_hop, via_str = _find_next_hop(self.network, fp, dest_name)
-                self.log_debug("FORW_%s from=%s %sto=%s path=%s | %s", cmd, src_name, via_str, dest_name, path_id, msg)
+                self.log_debug("FORW_%s from=%s %sto=%s path=%s | %s", cmd, src_name, via_str, dest_name, msg.path_id, pkt.json)
                 self.node.send_cpacket(next_hop, pkt)
 
         return classic_cmd_handler(cmd)(fw_signaling_cmd_handler_wrapper)

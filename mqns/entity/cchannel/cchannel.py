@@ -27,9 +27,7 @@
 
 import json
 from collections.abc import Mapping
-from typing import Final, Unpack, cast, final, override
-
-from pydantic import BaseModel
+from typing import Final, Protocol, Unpack, cast, final, override
 
 from mqns.entity.base_channel import BaseChannel, BaseChannelInitKwargs
 from mqns.entity.node import Node
@@ -40,7 +38,15 @@ from mqns.utils import json_default
 class ClassicPacket:
     """A classical packet that carries JSON-encodable ``dict`` as payload."""
 
-    type Msg = Mapping | BaseModel
+    class CommandModel(Protocol):
+        """:py:class:`pydantic.BaseModel` with ``"cmd"`` attribute."""
+
+        @property
+        def cmd(self) -> str: ...
+
+        def model_dump_json(self) -> str: ...
+
+    type Msg = Mapping | CommandModel
     """Message type accepted by constructor."""
 
     __slots__ = ("src", "dest", "json", "cmd")
@@ -64,12 +70,12 @@ class ClassicPacket:
         """
         self.src = src
         self.dest = dest
-        if isinstance(msg, BaseModel):
-            self.json = encoded_json or msg.model_dump_json()
-            self.cmd = getattr(msg, "cmd", None)
-        else:
+        if isinstance(msg, Mapping):
             self.json = encoded_json or json.dumps(msg, default=json_default)
             self.cmd = msg.get("cmd")
+        else:
+            self.json = encoded_json or msg.model_dump_json()
+            self.cmd = msg.cmd
 
     def get(self) -> dict:
         """Decode the message into ``dict``."""
