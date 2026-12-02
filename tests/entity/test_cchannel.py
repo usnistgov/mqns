@@ -1,5 +1,6 @@
-from collections.abc import Callable, Sequence
-from typing import Any, Final, TypedDict, Unpack
+import json
+from collections.abc import Callable, Mapping, Sequence
+from typing import Final, TypedDict, Unpack
 
 import pytest
 
@@ -28,15 +29,17 @@ class SendRecvApp(Application[Node]):
     def handle_recv(self, event: RecvClassicPacket) -> None:
         self.rx.append(event)
 
-    def send(self, dest: Node, msgs: list[Any]):
+    def send(self, dest: Node, msgs: list[Mapping]):
         for msg in msgs:
             self.n_tx += 1
             self.node.send_cpacket(dest, ClassicPacket(msg, src=self.node, dest=dest))
 
-    def sched_sends(self, n: int, dest: Node, since: float, interval: float, msgs: Callable[[int], list[Any]] = lambda _: [""]):
+    def sched_sends(
+        self, n: int, dest: Node, since: float, interval: float, msgs: Callable[[int], list[Mapping]] = lambda _: [{}]
+    ):
         t = self.simulator.time(sec=since)
         for i in range(n):
-            event = func_to_event(t, self.send, dest, list(msgs(i)))
+            event = func_to_event(t, self.send, dest, msgs(i))
             self.simulator.sched(event)
             t += interval
 
@@ -92,14 +95,18 @@ def test_drop():
 
 
 def test_bandwidth():
-    # 4 octets per packet, 1 packets allowed per 0.010 seconds, 2 packets can be buffered
-    simulator, a0, a1 = make_nodes(bandwidth=400, max_buffer_size=8)
+    def make_packet(i: int) -> list[Mapping]:
+        return [{"I": f"{i:04}"}]
+
+    assert len(json.dumps(make_packet(0)[0])) == 13
+    # 13 octets per packet, 1 packets allowed per 0.010 seconds, 2 packets can be buffered
+    simulator, a0, a1 = make_nodes(bandwidth=1300, max_buffer_size=26)
     # sending 100 packets in 0.1 seconds, 10 are sent on time, 2 are buffered
-    a0.sched_sends(100, a1.node, 1.000, 0.001, lambda i: [f"{i:04}"])
+    a0.sched_sends(100, a1.node, 1.000, 0.001, make_packet)
     simulator.run()
 
     assert a0.n_tx == 100
-    assert [(int(event.t.sec * 1000), event.packet.get()) for event in a1.rx] == [
+    assert [(int(event.t.sec * 1000), event.packet.get()["I"]) for event in a1.rx] == [
         (1000, "0000"),  # sent on time
         (1010, "0001"),  # queued
         (1020, "0002"),  # queued
@@ -126,8 +133,8 @@ class CommandAppA(ClassicCommandDispatcherMixin, Application[Node]):
         self.records = set[str]()
 
     def save(self, pkt: ClassicPacket, msg: SimpleCommand) -> None:
-        _ = pkt
-        self.records.add(msg["cmd"])
+        assert pkt.cmd == (cmd := msg["cmd"])
+        self.records.add(cmd)
 
     @classic_cmd_handler("a")
     def handle_a(self, pkt: ClassicPacket, msg: SimpleCommand) -> None:

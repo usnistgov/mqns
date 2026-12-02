@@ -128,8 +128,8 @@ def collect_cpacket_counts(monkeypatch: pytest.MonkeyPatch, *, cp=False, dp=Fals
         if self is pkt.src and (cp if (Controller in (type(pkt.src), type(pkt.dest))) else dp):
             prefixes = [f"{pkt.src.name}-{pkt.dest.name}", f"{pkt.src.name}-*", f"*-{pkt.dest.name}"]
             suffixes = [""]
-            if cmd and isinstance(msg := pkt.get(), dict) and "cmd" in msg:
-                suffixes.append(f":{msg['cmd']}")
+            if cmd:
+                suffixes.append(f":{unwrap(pkt.cmd)}")
             for prefix, suffix in itertools.product(prefixes, suffixes):
                 d[prefix + suffix] += 1
         orig_send_cpacket(self, next_hop, pkt)

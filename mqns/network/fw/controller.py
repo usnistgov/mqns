@@ -1,3 +1,4 @@
+import json
 from collections.abc import Sequence
 from typing import Literal, NamedTuple, override
 
@@ -103,9 +104,10 @@ class RoutingController(ClassicCommandDispatcherMixin, Application[Controller]):
 
     def _send_path_command(self, iph: InsertedPathHandle, msg: PathInsertMsg | PathDeleteMsg) -> None:
         req_id, node_names, nodes = iph
-        self.log_debug("%s #%s sendto %s | %s", msg["cmd"], req_id, node_names, msg)
+        encoded_json = json.dumps(msg)
+        self.log_debug("%s #%s sendto %s | %s", msg["cmd"], req_id, node_names, encoded_json)
         for node in nodes:
-            self.node.send_cpacket(node, ClassicPacket(msg, src=self.node, dest=node))
+            self.node.send_cpacket(node, ClassicPacket(msg, src=self.node, dest=node, encoded_json=encoded_json))
 
     @classic_cmd_handler("PATH_REACH_EPR_COUNT")
     def handle_reach_epr_count(self, pkt: ClassicPacket, msg: PathReachEprCountMsg) -> None:

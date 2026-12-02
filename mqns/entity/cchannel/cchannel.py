@@ -26,42 +26,48 @@
 #    along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 import json
-from typing import Any, Unpack, cast, final, override
+from collections.abc import Mapping
+from typing import Final, Unpack, cast, final, override
 
 from mqns.entity.base_channel import BaseChannel, BaseChannelInitKwargs
 from mqns.entity.node import Node
 from mqns.simulator import Event, Time
+from mqns.utils import json_default
 
 
 class ClassicPacket:
-    """A classical packet that is encodable as string or bytes."""
+    """A classical packet that carries JSON-encodable ``dict`` as payload."""
 
-    __slots__ = ("src", "dest", "msg", "is_json")
+    __slots__ = ("src", "dest", "json", "cmd")
 
-    def __init__(self, msg: Any, *, src: Node, dest: Node):
+    src: Final[Node]
+    """Origin node."""
+    dest: Final[Node]
+    """Destination node."""
+    json: Final[str]
+    """JSON-encoded message."""
+    cmd: Final[str | None]
+    """Command name, if the message contains a ``cmd`` key."""
+
+    def __init__(self, msg: Mapping, *, src: Node, dest: Node, encoded_json: str | None = None):
         """
         Args:
-            msg: The message content, ``str`` or ``bytes`` or JSON-serializable.
+            msg: The message content.
             src: Source node.
-            dest: Destination node,
+            dest: Destination node.
+            encoded_json: Pre-encoded JSON, must match ``msg``.
         """
-        self.is_json, self.msg = (False, msg) if isinstance(msg, (str, bytes)) else (True, json.dumps(msg))
         self.src = src
         self.dest = dest
+        self.json = encoded_json or json.dumps(msg, default=json_default)
+        self.cmd = msg.get("cmd")
 
-    def encode(self) -> bytes:
-        """Encode the message to ``bytes`` if it is ``str``."""
-        if isinstance(self.msg, str):
-            return self.msg.encode(encoding="utf-8")
-        assert isinstance(self.msg, bytes)
-        return self.msg
-
-    def get(self) -> Any:
-        """Retrieve the message, decoding JSON if necessary."""
-        return json.loads(self.msg) if self.is_json else self.msg
+    def get(self) -> dict:
+        """Decode the message into ``dict``."""
+        return json.loads(self.json)
 
     def __len__(self) -> int:
-        return len(self.msg)
+        return len(self.json)
 
 
 class ClassicChannelInitKwargs(BaseChannelInitKwargs):
@@ -126,4 +132,4 @@ class RecvClassicPacket(Event):
 
     @override
     def __repr__(self) -> str:
-        return f"RecvClassicPacket dest={self.dest.name} | {self.packet.get()}"
+        return f"RecvClassicPacket dest={self.dest.name} | {self.packet.json}"

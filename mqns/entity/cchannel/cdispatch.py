@@ -58,10 +58,7 @@ class ClassicCommandDispatcherMixin(ClassicCommandModule):
     @event_handler
     def handle_classic_command(self, event: RecvClassicPacket) -> None:
         pkt = event.packet
-        msg = pkt.get()
-
-        if isinstance(msg, dict) and (cmd := msg.get("cmd")):
-            handler = self._classic_cmd_handlers.get(cmd)
-            if handler:
-                event.cancel()
-                handler[0](self, pkt, msg)
+        if not pkt.cmd or not (handler := self._classic_cmd_handlers.get(pkt.cmd)):
+            return
+        event.cancel()
+        handler[0](self, pkt, pkt.get())

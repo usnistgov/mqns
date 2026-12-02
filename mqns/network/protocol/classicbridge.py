@@ -146,6 +146,7 @@ This is what makes the external program a *peer* of MQNS with its own timeline, 
 """  # noqa: E501
 
 import asyncio
+import json
 import os
 import queue
 import threading
@@ -380,18 +381,18 @@ class ClassicBridge(Application[Node]):
             t=event.t.slot,
             src=pkt.src.name,
             dst=self.node.name,
-            payload=pkt.encode(),
-            is_json=pkt.is_json,
+            payload=pkt.json.encode(),
+            is_json=True,
         )
 
         try:
             self.conn.queue.put_nowait(cbp)
         except queue.Full:
-            self.log_error("drop packet from %s | %s", cbp.src, pkt.msg)
+            self.log_error("drop packet from %s | %s", cbp.src, pkt.json)
 
     def inject(self, cbp: _ClassicBridgePacket) -> None:
         dst = self.node.network.get_node(cbp.dst)
-        pkt = ClassicPacket(cbp.payload, src=self.node, dest=dst)
-        pkt.is_json = cbp.is_json
-        self.log_debug("inject packet to %s | %s", cbp.dst, pkt.msg)
+        msg = json.loads(encoded_json := cbp.payload.decode())
+        pkt = ClassicPacket(msg, src=self.node, dest=dst, encoded_json=encoded_json)
+        self.log_debug("inject packet to %s | %s", cbp.dst, pkt.json)
         self.node.send_cpacket(dst, pkt)
