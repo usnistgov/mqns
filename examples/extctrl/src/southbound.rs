@@ -170,7 +170,6 @@ impl Southbound {
             let subject = format!("{}.I.{dest}.ctrl", self.nats_prefix);
             let mut headers = HeaderMap::new();
             headers.insert("t", t.to_string());
-            headers.insert("fmt", "json");
             if let Err(e) = self
                 .js
                 .publish_with_headers(subject, headers, payload.clone())

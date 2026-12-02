@@ -35,9 +35,8 @@ When a *split node* receives a classic packet, it is published as a NATS JetStre
   * ``<dst>`` is the name of the *split node* that received this packet.
   * ``<src>`` is the name of the simulated node that sent this packet.
 
-* Payload: the classic packet payload
+* Payload: the classic packet payload, which must be a JSON object
 * Header ``t``: packet receipt time in simulation time slots
-* Header ``fmt``: packet format, either ``"json"`` or ``"bytes"``
 
 The external program should subscribe to ``<PREFIX>.O.*.*`` subjects to receive these NATS messages for processing.
 
@@ -51,9 +50,8 @@ The external program can send a classic packet to another simulated node by publ
   * ``<dst>`` is the name of the simulated node that should receive this packet.
   * ``<src>`` is the name of the *split node* that should send this packet.
 
-* Payload: the classic packet payload
+* Payload: the classic packet payload, which must be a JSON object
 * Header ``t``: packet transmission time in simulation time slots
-* Header ``fmt``: packet format, either ``"json"`` or ``"bytes"``
 
 MQNS :py:class:`ClassicConnector` subscribes to ``<PREFIX>.I.*.*`` subjects so that it can receive these NATS messages and inject them into the simulated topology.
 
@@ -182,10 +180,9 @@ class _ClassicBridgePacket:
     src: str
     dst: str
     payload: bytes
-    is_json: bool
 
     def encode(self) -> tuple[str, bytes, dict[str, str]]:
-        headers = {"t": f"{self.t}", "fmt": "json" if self.is_json else "bytes"}
+        headers = {"t": f"{self.t}"}
         return f"{self.dst}.{self.src}", self.payload, headers
 
 
@@ -329,7 +326,6 @@ class ClassicConnector:
             src=src,
             dst=dst,
             payload=payload,
-            is_json=headers.get("fmt") == "json",
         )
         self.simulator.sched(func_to_event(self.simulator.time(slot=cbp.t), bridge.inject, cbp))
 
@@ -382,7 +378,6 @@ class ClassicBridge(Application[Node]):
             src=pkt.src.name,
             dst=self.node.name,
             payload=pkt.json.encode(),
-            is_json=True,
         )
 
         try:
