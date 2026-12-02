@@ -26,7 +26,7 @@
 #    along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 import json
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from typing import Final, Protocol, Unpack, cast, final, override
 
 from mqns.entity.base_channel import BaseChannel, BaseChannelInitKwargs
@@ -81,9 +81,6 @@ class ClassicPacket:
         """Decode the message into ``dict``."""
         return json.loads(self.json)
 
-    def __len__(self) -> int:
-        return len(self.json)
-
 
 class ClassicChannelInitKwargs(BaseChannelInitKwargs):
     pass
@@ -106,6 +103,11 @@ class ClassicChannel(BaseChannel[Node]):
     most simulator modules expect exactly two nodes in a classical channel.
     """
 
+    on_dest_recv: Callable[[ClassicPacket], None] | None = None
+    """
+    Callback when a classic packet is received at its final destination.
+    """
+
     def __init__(self, name: str, **kwargs: Unpack[ClassicChannelInitKwargs]):
         super().__init__(name, **kwargs)
 
@@ -120,7 +122,7 @@ class ClassicChannel(BaseChannel[Node]):
         Raises:
             LookupError: The next_hop is not connected to this channel.
         """
-        drop, recv_time = self._send(packet, len(packet), next_hop)
+        drop, recv_time = self._send(packet, len(packet.json), next_hop)
 
         if drop:
             return
@@ -144,6 +146,9 @@ class RecvClassicPacket(Event):
 
     @override
     def invoke(self) -> None:
+        if self.cchannel.on_dest_recv and self.packet.dest is self.dest:
+            self.cchannel.on_dest_recv(self.packet)
+
         self.dest.handle(self)
 
     @override

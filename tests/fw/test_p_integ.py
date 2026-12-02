@@ -4,6 +4,7 @@ Test suite for proactive forwarding integrated with LinkLayer.
 
 import pytest
 
+from mqns.entity.cchannel import ClassicPacketCounters
 from mqns.entity.memory import QuantumMemory
 from mqns.entity.qchannel import LinkArch, LinkArchAlways, LinkArchDimBk, LinkArchSr
 from mqns.entity.timer import Timer
@@ -17,7 +18,7 @@ from mqns.network.protocol.consumer import RequestCounters
 from mqns.network.route import DijkstraRouteAlgorithm, YenRouteAlgorithm
 from mqns.simulator import Time
 
-from .fw_common import LA_ALWAYS, collect_cpacket_counts, make_network, print_node_counters
+from .fw_common import LA_ALWAYS, make_network, print_node_counters
 
 
 @pytest.mark.parametrize("epr_type", ["W", "M"])
@@ -147,7 +148,7 @@ def test_rect2_path_delete():
     ],
 )
 @pytest.mark.parametrize("LA", [LinkArchDimBk, LinkArchSr])
-def test_rect3_epr_count(monkeypatch: pytest.MonkeyPatch, k_paths: int, n_requests: int, LA: type[LinkArch]):
+def test_rect3_epr_count(k_paths: int, n_requests: int, LA: type[LinkArch]):
     """Test Request.epr_count in 3x3 rectangle topology."""
     net, simulator = make_network(
         NetworkBuilder(route=DijkstraRouteAlgorithm() if k_paths < 0 else YenRouteAlgorithm(k_paths=k_paths))
@@ -163,17 +164,16 @@ def test_rect3_epr_count(monkeypatch: pytest.MonkeyPatch, k_paths: int, n_reques
     ][:n_requests]
     net.add_request(*requests)
 
-    cpacket_cnt = collect_cpacket_counts(monkeypatch, cp=True, cmd=True)
+    cpacket_cnt = ClassicPacketCounters(net.cchannels)
     simulator.run()
     print_node_counters(net)
-    print("cpacket_cnt", cpacket_cnt)
 
     for req in requests:
         assert req.state is RequestState.EPR_COUNT_REACHED
         assert RequestCounters.of(net, req).n_consumed == req.epr_count
         for target in req.src, req.dst:
-            assert cpacket_cnt[f"ctrl-{target}:PATH_INSERT"] == 1
-            assert cpacket_cnt[f"ctrl-{target}:PATH_DELETE"] == 1
-            assert cpacket_cnt[f"{target}-ctrl:PATH_REACH_EPR_COUNT"] == 1
+            assert cpacket_cnt.query(src="ctrl", dest=target, cmd="PATH_INSERT") == 1
+            assert cpacket_cnt.query(src="ctrl", dest=target, cmd="PATH_DELETE") == 1
+            assert cpacket_cnt.query(src=target, dest="ctrl", cmd="PATH_REACH_EPR_COUNT") == 1
 
     QuantumMemory.check_leaks(net.nodes)

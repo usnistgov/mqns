@@ -1,14 +1,10 @@
 import functools
 import itertools
-from collections import defaultdict
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable
 from typing import Literal, NamedTuple
 
-import pytest
-
-from mqns.entity.cchannel import ClassicPacket
 from mqns.entity.memory import QubitState
-from mqns.entity.node import Application, Controller, Node, QNode
+from mqns.entity.node import Application, QNode
 from mqns.entity.qchannel import LinkArchAlways, LinkArchDimBk
 from mqns.models.epr import Entanglement
 from mqns.network.builder import NetworkBuilder
@@ -103,39 +99,6 @@ def make_network(
 
     simulator = Simulator(0.0, end_time, install_to=(log, net))
     return net, simulator
-
-
-def collect_cpacket_counts(monkeypatch: pytest.MonkeyPatch, *, cp=False, dp=False, cmd=False) -> Mapping[str, int]:
-    """
-    Gather classic packet counts between node pairs.
-
-    Args:
-        cp: Whether to include control plane traffic.
-        dp: Whether to include data plane traffic.
-        cmd: Whether to include command name.
-
-    Returns: Mapping from node name(s) to number of packets, with these entries:
-
-    * "src-dst": Packets sent from src to dst.
-    * "src-*": Packets sent from src to any destination.
-    * "*-dst": Packets sent to dst from any source.
-    * "src-dst:CMD", "src-*:CMD", "*-dst:CMD": Packets with specific command name, if ``cmd`` is True.
-    """
-    orig_send_cpacket = Node.send_cpacket
-    d = defaultdict[str, int](lambda: 0)
-
-    def send_cpacket(self: Node, next_hop: Node, pkt: ClassicPacket):
-        if self is pkt.src and (cp if (Controller in (type(pkt.src), type(pkt.dest))) else dp):
-            prefixes = [f"{pkt.src.name}-{pkt.dest.name}", f"{pkt.src.name}-*", f"*-{pkt.dest.name}"]
-            suffixes = [""]
-            if cmd:
-                suffixes.append(f":{unwrap(pkt.cmd)}")
-            for prefix, suffix in itertools.product(prefixes, suffixes):
-                d[prefix + suffix] += 1
-        orig_send_cpacket(self, next_hop, pkt)
-
-    monkeypatch.setattr(Node, "send_cpacket", send_cpacket)
-    return d
 
 
 def print_node_counters(net: QuantumNetwork):

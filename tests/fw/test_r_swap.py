@@ -4,6 +4,7 @@ Test suite for reactive forwarding focused on swapping.
 
 import pytest
 
+from mqns.entity.cchannel import ClassicPacketCounters
 from mqns.network.builder import NetworkBuilder
 from mqns.network.network import Request
 from mqns.network.protocol.consumer import RequestCounters
@@ -13,7 +14,6 @@ from mqns.utils import unwrap
 from .fw_common import (
     LA_ALWAYS,
     check_fw_counters,
-    collect_cpacket_counts,
     make_network,
     print_node_counters,
     provide_entanglements,
@@ -38,7 +38,6 @@ from .fw_common import (
     ],
 )
 def test_3_minimal(
-    monkeypatch: pytest.MonkeyPatch,
     req_active: tuple[float, float],
     etgAB: list[float],
     etgBC: list[float],
@@ -59,11 +58,10 @@ def test_3_minimal(
         *((t, fwA, fwB) for t in etgAB),
         *((t, fwB, fwC) for t in etgBC),
     )
-    cpacket_cnt = collect_cpacket_counts(monkeypatch, cp=True, cmd=True)
+    cpacket_cnt = ClassicPacketCounters(net.cchannels)
     simulator.run()
     print(ctrl.cnt)
     print_node_counters(net)
-    print("cpacket_cnt", cpacket_cnt)
 
     assert ctrl.cnt.n_ls == cnt[0]
     assert ctrl.cnt.n_satisfy == cnt[1]
@@ -72,5 +70,5 @@ def test_3_minimal(
         n_swapped=(0, cnt[1], 0),
     )
     assert RequestCounters.of(net, req).n_consumed == cnt[1]
-    assert cpacket_cnt["*-ctrl:LS"] == cnt[0]
-    assert cpacket_cnt["ctrl-*:PATH_INSERT"] == cnt[2] * 3
+    assert cpacket_cnt.query(dest="ctrl", cmd="LS") == cnt[0]
+    assert cpacket_cnt.query(src="ctrl", cmd="PATH_INSERT") == cnt[2] * 3

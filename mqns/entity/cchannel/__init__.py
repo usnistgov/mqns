@@ -11,6 +11,7 @@ from mqns.entity.cchannel.cdispatch import (
     classic_cmd_decoder,
     classic_cmd_handler,
 )
+from mqns.entity.cchannel.counter import ClassicPacketCounters
 
 __all__ = [
     "classic_cmd_decoder",
@@ -20,6 +21,7 @@ __all__ = [
     "ClassicCommandDispatcherMixin",
     "ClassicCommandModule",
     "ClassicPacket",
+    "ClassicPacketCounters",
     "extract_cchannel_args",
     "RecvClassicPacket",
 ]
