@@ -10,7 +10,7 @@ from mqns.network.fw.fib import FibPath, FibSwapGroup
 from mqns.network.fw.fw_module import ForwarderModule, fw_signaling_cmd_handler
 from mqns.network.fw.message import SwapUpdateMsg
 from mqns.simulator import Event, Time, func_to_event
-from mqns.utils import unwrap, unwrap_cast
+from mqns.utils import log, unwrap, unwrap_cast
 
 if TYPE_CHECKING:
     from mqns.network.fw.forwarder import Forwarder
@@ -484,6 +484,7 @@ class ForwarderSwapProc(ForwarderModule):
         self.simulator.sched(func_to_event(finish_time, self._s_finish, arms, fp, error_time, task))
 
         self.log_debug("SWAP_START %s retrieved-from=%s saved-at=%s finish-time=%s", task, task_from, task_saved, finish_time)
+        log.vis("q.swap_start", node=self.node.name)
 
     def _s_get_task(
         self, fp: FibPath, arms: Sequence[_SwapArm], task_via_event: _SwapTask | None = None
@@ -552,6 +553,7 @@ class ForwarderSwapProc(ForwarderModule):
             self.sched_expire_task(task)
 
         self.log_debug("SWAP_FINISH %s retrieved-from=%s saved-at=%s", task, task_from, task_saved)
+        log.vis("q.swap", node=self.node.name, ok=local_success)
         self._heralds(heralds)
 
     def _s_physical_swap(self, error_t: Time, phy_eprs: Sequence[Entanglement]) -> tuple[Entanglement | None, str, bool]:

@@ -35,7 +35,7 @@ from mqns.network.fw.select import MemoryEprTuple, call_select
 from mqns.network.ll import QubitConsumeEvent, QubitEntangledEvent, QubitReleasedEvent
 from mqns.network.network import TimingPhase, sync_phase_handler
 from mqns.simulator import event_handler
-from mqns.utils import json_encodable, unwrap, unwrap_cast
+from mqns.utils import json_encodable, log, unwrap, unwrap_cast
 
 
 class ForwarderInitKwargs(TypedDict, total=False):
@@ -449,6 +449,7 @@ class Forwarder(ClassicCommandDispatcherMixin, Application[QNode]):
         if fr.epr_count_remain == 0:
             self.request_reached_epr_count(fr)
 
+        log.vis("q.deliver", node=self.node.name)
         qubit.state = QubitState.CONSUME
         self.simulator.sched(QubitConsumeEvent(self.node, qubit, epr, t=self.simulator.tc, req_id=fr.req_id))
         return True
