@@ -83,10 +83,20 @@ class QnetVisualizerMixin:
     def vis(self, act: Literal["bye"], *, reason: str) -> None: ...
 
     @overload
-    def vis(self, act: Literal["q.node"], *, id: str, role: Literal["end", "router", "station", "channel"]) -> None: ...
+    def vis(
+        self, act: Literal["q.node"], *, id: str, role: Literal["end", "router", "station", "channel"], label: str | None = None
+    ) -> None: ...
 
     @overload
     def vis(self, act: Literal["q.link"], *, a: str, b: str, km: float) -> None: ...
+
+    @overload
+    def vis(
+        self, act: Literal["c.msg"], *, chan: str, dir: Literal["AB", "BA"], kind: str, sent: float, arrive: float, wait: float
+    ) -> None: ...
+
+    @overload
+    def vis(self, act: Literal["c.drop", "c.lost"], *, chan: str, kind: str, reason: str) -> None: ...
 
     def vis(self, act: str, **kwargs: Any) -> None:
         """
