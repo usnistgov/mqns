@@ -30,7 +30,7 @@ from mqns.network.ll.entangle_pri import LLEntangleProcPri, LLGroupPri, LLNotify
 from mqns.network.ll.event import LLActivateEvent, LLDeactivateEvent, QubitEntangledEvent, QubitReleasedEvent
 from mqns.network.network import TimingPhase, sync_phase_handler
 from mqns.simulator import event_handler
-from mqns.utils import rng, unwrap_cast
+from mqns.utils import log, rng, unwrap_cast
 
 
 class LinkLayerInitKwargs(TypedDict, total=False):
@@ -252,12 +252,14 @@ class LinkLayer(ClassicCommandDispatcherMixin, Application[QNode]):
         mq = self.memory.write(event.key, event.epr)
 
         self.log_debug("%s EPR_DELIVER mq-addr=%s", event, mq.addr)
+        log.vis("q.mem_store", node=self.node.name, link=event.ch.name, pair_id=event.key)
 
         QubitEntangledEvent(self.node, event.peer, event.gid, mq, t=event.t).invoke()
 
     @event_handler
     def handle_release(self, event: QubitReleasedEvent) -> None:
         mq = event.qubit
+        key = unwrap_cast(mq.key)
         mq.state = QubitState.RAW
 
         grp = self.group_by_mq.get(mq.addr)
@@ -265,4 +267,11 @@ class LinkLayer(ClassicCommandDispatcherMixin, Application[QNode]):
             self.log_debug("%s ignored reason=no-group", event)
             return
 
+        log.vis(
+            "q.release",
+            node=self.node.name,
+            link=grp.proc.ch.name,
+            pair_id=key,
+            why="expire" if event.is_decoh else "deliver" if len(event.node.qchannels) == 1 else "swap",
+        )
         grp.handle_release(event)

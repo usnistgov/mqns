@@ -98,6 +98,41 @@ class QnetVisualizerMixin:
     @overload
     def vis(self, act: Literal["c.drop", "c.lost"], *, chan: str, kind: str, reason: str) -> None: ...
 
+    @overload
+    def vis(self, act: Literal["q.link_herald"], *, link: str, tau_A: float, tau_B: float) -> None: ...
+
+    @overload
+    def vis(self, act: Literal["q.mem_store"], *, node: str, link: str, pair_id: str) -> None: ...
+
+    @overload
+    def vis(
+        self,
+        act: Literal["q.release"],
+        *,
+        node: str,
+        link: str,
+        pair_id: str,
+        why: Literal["swap", "deliver", "cutoff", "expire", "timeout"],
+    ) -> None: ...
+
+    @overload
+    def vis(self, act: Literal["q.swap_start"], *, node: str) -> None: ...
+
+    @overload
+    def vis(self, act: Literal["q.swap"], *, node: str, ok: bool) -> None: ...
+
+    @overload
+    def vis(self, act: Literal["q.deliver"], *, node: str) -> None: ...
+
+    @overload
+    def vis(self, act: Literal["q.ent_add"], *, id: str, a: str, b: str) -> None: ...
+
+    @overload
+    def vis(self, act: Literal["q.ent_del"], *, id: str) -> None: ...
+
+    @overload
+    def vis(self, act: Literal["q.pair_fidelity"], *, node: str, fidelity: float) -> None: ...
+
     def vis(self, act: str, **kwargs: Any) -> None:
         """
         Emit a log entry in QNET Visualizer stream.
