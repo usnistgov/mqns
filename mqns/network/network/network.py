@@ -134,9 +134,9 @@ class QuantumNetwork:
         for ch in self.cchannels:
             if self.controller in ch.node_list:
                 continue
-            log.vis("q.node", id=ch.name, role="channel")
+            log.vis("q.node", id=ch.vis_id, label=ch.name, role="channel")
             for node in ch.node_list:
-                log.vis("q.link", a=node.name, b=ch.name, km=ch.length / 2)
+                log.vis("q.link", a=node.name, b=ch.vis_id, km=ch.length / 2)
 
     @property
     def controller(self) -> Controller | None:
