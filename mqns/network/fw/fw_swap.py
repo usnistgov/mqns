@@ -532,6 +532,7 @@ class ForwarderSwapProc(ForwarderModule):
             local_expiry.append(epr.decohere_time.slot)
             phy = self.remote_swapped.pop(arm.o_key, epr)
             phy_eprs.append(phy)
+            log.vis("q.ent_del", id=phy.name)
 
         # If the FIB entry is being uninstalled, local swap is deemed failed.
         if not fp.req.is_active(self.simulator.tc):
@@ -540,6 +541,8 @@ class ForwarderSwapProc(ForwarderModule):
         # Attempt physical swap.
         new_epr, outcome_str, local_success = self._s_physical_swap(error_t, phy_eprs)
         self.log_debug("%s rank=%s | %s x %s = %s", outcome_str, fp.own_swap_rank, arms[0], arms[1], new_epr)
+        if new_epr:
+            log.vis("q.ent_add", id=new_epr.name, a=unwrap_cast(new_epr.src).name, b=unwrap_cast(new_epr.dst).name)
 
         # Release consumed qubits.
         for arm in alive_arms:
