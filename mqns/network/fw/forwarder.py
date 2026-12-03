@@ -241,6 +241,8 @@ class Forwarder(ClassicCommandDispatcherMixin, Application[QNode]):
 
         _, epr = self.memory.read(mq.addr, has=self.epr_type)
         assert not epr.orig_eprs, f"{mq} is not elementary entanglement"
+        if epr.src is self.node:
+            log.vis("q.ent_add", id=epr.name, a=self.node.name, b=mq.partner.ch_peer)
 
         fp = self.qubit_is_entangled_next(mq, epr)
         self.log_debug("ENTANGLED %s path_id=%s | %s", mq, fp.path_id if fp else None, epr)

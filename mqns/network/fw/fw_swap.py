@@ -424,6 +424,7 @@ class ForwarderSwapProc(ForwarderModule):
         """
         deleted_from: list[str] = []
         if epr := self.remote_swapped.pop(key, None):
+            epr.vis_q_ent_del()
             epr.is_decohered = True
             deleted_from.append(f"remote_swapped[{key}]")
         if self.task_by_qubit.pop(key, None):
@@ -540,6 +541,8 @@ class ForwarderSwapProc(ForwarderModule):
         # Attempt physical swap.
         new_epr, outcome_str, local_success = self._s_physical_swap(error_t, phy_eprs)
         self.log_debug("%s rank=%s | %s x %s = %s", outcome_str, fp.own_swap_rank, arms[0], arms[1], new_epr)
+        if new_epr and local_success:
+            log.vis("q.ent_add", id=new_epr.name, a=unwrap_cast(new_epr.src).name, b=unwrap_cast(new_epr.dst).name)
 
         # Release consumed qubits.
         for arm in alive_arms:
