@@ -13,9 +13,9 @@ from mqns.models.delay import ConstantDelayModel
 from mqns.models.epr import Entanglement
 from mqns.models.error import PerfectErrorModel
 from mqns.network.builder import GridTopoGen, NetworkBuilder, NodeDef, TreeTopoGen
+from mqns.network.consumer import Consumer, RequestCounters
 from mqns.network.fw import Fib, Forwarder, MemoryEprTuple, RoutingPath
 from mqns.network.proactive import MuxSchemeBufferSpace, MuxSchemeDynamicEpr, MuxSchemeStatistical, ProactiveForwarder
-from mqns.network.protocol.consumer import Consumer, RequestCounters
 from mqns.network.route import YenRouteAlgorithm
 from mqns.simulator import func_to_event
 from mqns.utils import unwrap, unwrap_cast

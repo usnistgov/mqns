@@ -49,10 +49,10 @@ import numpy as np
 from tap import Tap
 
 from mqns.network.builder import CTRL_DELAY, NetworkBuilder
+from mqns.network.consumer import RequestCounters
 from mqns.network.fw import MultiplexingVector, RoutingPath
 from mqns.network.network import QuantumNetwork, TimingModeSync
 from mqns.network.proactive import MuxScheme, MuxSchemeBufferSpace, MuxSchemeStatistical
-from mqns.network.protocol.consumer import RequestCounters
 from mqns.network.route import DijkstraRouteAlgorithm, YenRouteAlgorithm
 from mqns.simulator import Simulator
 from mqns.utils import log, rng, seed_seq_env

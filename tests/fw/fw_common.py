@@ -12,11 +12,11 @@ from mqns.entity.node import Application, Controller, Node, QNode
 from mqns.entity.qchannel import LinkArchAlways, LinkArchDimBk
 from mqns.models.epr import Entanglement
 from mqns.network.builder import NetworkBuilder
+from mqns.network.consumer import Consumer
 from mqns.network.fw import Forwarder
 from mqns.network.fw.fw_swap import ForwarderSwapProc
 from mqns.network.ll import LinkLayer, LLActivateEvent, QubitEntangledEvent, QubitReleasedEvent
 from mqns.network.network import QuantumNetwork, TimingPhase, sync_phase_handler
-from mqns.network.protocol.consumer import Consumer
 from mqns.simulator import Simulator, Time, event_handler, func_to_event
 from mqns.utils import AutoIncrementIdentifier, log, rng, unwrap
 

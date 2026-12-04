@@ -22,9 +22,9 @@ from tap import Tap
 
 from mqns.entity.qchannel import LinkArchDimBk, LinkArchSim, LinkArchSr
 from mqns.network.builder import CTRL_DELAY, NetworkBuilder
+from mqns.network.consumer import RequestCounters
 from mqns.network.fw import SwapSequenceInput
 from mqns.network.ll import LinkLayerCounters
-from mqns.network.protocol.consumer import RequestCounters
 from mqns.simulator import Simulator
 from mqns.utils import log, rng, seed_env, seed_seq_env
 

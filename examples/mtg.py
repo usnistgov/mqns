@@ -41,9 +41,9 @@ import tomli_w
 from tap import Tap
 
 from mqns.network.builder import NetworkBuilder, tap_configure
+from mqns.network.consumer import RequestCounters
 from mqns.network.network import MatrixTrafficGenerator, QuantumNetwork, Request, TrafficMatrixMapping
 from mqns.network.proactive import MuxSchemeLiteral
-from mqns.network.protocol.consumer import RequestCounters
 from mqns.simulator import Simulator
 from mqns.utils import log, rng, seed_env
 

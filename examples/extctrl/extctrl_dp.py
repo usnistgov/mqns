@@ -6,9 +6,9 @@ from tap import Tap
 
 from mqns.models.epr import EprTypeLiteral
 from mqns.network.builder import NetworkBuilder, tap_configure
+from mqns.network.consumer import RequestCounters
 from mqns.network.fw import Forwarder, ForwarderCounters
 from mqns.network.protocol.classicbridge import ClassicBridge
-from mqns.network.protocol.consumer import RequestCounters
 from mqns.simulator import Simulator
 from mqns.utils import log, rng, seed_env
 
