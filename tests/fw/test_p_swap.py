@@ -7,6 +7,7 @@ from collections.abc import Sequence
 
 import pytest
 
+from mqns.entity.cchannel import ClassicPacketCounters
 from mqns.entity.memory import QuantumMemory
 from mqns.entity.timer import Timer
 from mqns.models.delay import ConstantDelayModel
@@ -24,7 +25,6 @@ from .fw_common import (
     LA_ALWAYS,
     MinLinkLayer,
     check_fw_counters,
-    collect_cpacket_counts,
     make_network,
     print_node_counters,
     provide_entanglements,
@@ -366,7 +366,6 @@ def test_4_asap(ps3: int, etg_ms: tuple[int, int, int]):
     ],
 )
 def test_4_delayed(
-    monkeypatch: pytest.MonkeyPatch,
     ps3: float,
     delay3: float,
     n_swap2: int,
@@ -401,11 +400,10 @@ def test_4_delayed(
         (1.010, fwB, fwC),
         fidelity=1,
     )
-    cpacket_cnt = collect_cpacket_counts(monkeypatch, dp=True)
+    cpacket_cnt = ClassicPacketCounters(net.cchannels)
     simulator.run()
     print_node_counters(net)
     QuantumMemory.check_leaks(net.nodes)
-    print("cpacket_cnt", cpacket_cnt)
 
     assert fwB_n_swapped_values == [0, 0, 0, 0, 0, n_swap2, n_swap2, n_swap2]
     req_cnt = RequestCounters.of(net, rp)
@@ -416,7 +414,7 @@ def test_4_delayed(
     assert list(fw.node.get_app(MinLinkLayer).last_release_t for fw in (fwA, fwB, fwC, fwD)) == [
         simulator.time(sec=t) for t in t_release
     ]
-    assert (cpacket_cnt["*-A"], cpacket_cnt["*-B"], cpacket_cnt["*-C"], cpacket_cnt["*-D"]) == n_cpacket
+    assert tuple(cpacket_cnt.query(dest=dest, cmd="SWAP_UPDATE") for dest in "ABCD") == n_cpacket
 
 
 @pytest.mark.parametrize(

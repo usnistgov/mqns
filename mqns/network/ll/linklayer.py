@@ -16,10 +16,10 @@
 #    along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 import math
-from collections.abc import Callable, Iterable, Mapping, MutableMapping
+from collections.abc import Callable, Iterable, MutableMapping
 from typing import Any, Final, TypedDict, Unpack, override
 
-from mqns.entity.cchannel import ClassicCommandDispatcherMixin, ClassicPacket, classic_cmd_handler
+from mqns.entity.cchannel import ClassicCommandDispatcherMixin, ClassicPacket, classic_cmd_decoder, classic_cmd_handler
 from mqns.entity.memory import QubitState
 from mqns.entity.node import Application, QNode
 from mqns.entity.qchannel import QuantumChannel
@@ -183,12 +183,11 @@ class LinkLayer(ClassicCommandDispatcherMixin, Application[QNode]):
     def _dispatch_reserve_msg[P: LLEntangleProc, G: LLGroup](
         self,
         pkt: ClassicPacket,
-        msg: Mapping,
+        req: ReserveMsg,
         typ: type[P],
         meth: Callable[[G, ReserveMsg], None],
         allow_draining=False,
     ) -> None:
-        req = ReserveMsg(**msg)
         pkt_from = pkt.src.name
 
         if not self.node.timing.is_external():
@@ -213,21 +212,24 @@ class LinkLayer(ClassicCommandDispatcherMixin, Application[QNode]):
         meth(grp, req)
 
     @classic_cmd_handler("RESERVE_REQ")
-    def handle_reserve_req(self, pkt: ClassicPacket, msg: Mapping) -> None:
+    @classic_cmd_decoder(ReserveMsg)
+    def handle_reserve_req(self, pkt: ClassicPacket, msg: ReserveMsg) -> None:
         """
         Secondary node handles ``RESERVE_REQ`` message from the primary node.
         """
         self._dispatch_reserve_msg(pkt, msg, LLEntangleProc2nd, LLGroup2nd.handle_reserve_req)
 
     @classic_cmd_handler("RESERVE_ABORT")
-    def handle_reserve_abort(self, pkt: ClassicPacket, msg: Mapping) -> None:
+    @classic_cmd_decoder(ReserveMsg)
+    def handle_reserve_abort(self, pkt: ClassicPacket, msg: ReserveMsg) -> None:
         """
         Secondary node handles ``RESERVE_ABORT`` message from the primary node.
         """
         self._dispatch_reserve_msg(pkt, msg, LLEntangleProc2nd, LLGroup2nd.handle_reserve_abort, allow_draining=True)
 
     @classic_cmd_handler("RESERVE_RES")
-    def handle_reserve_res(self, pkt: ClassicPacket, msg: Mapping) -> None:
+    @classic_cmd_decoder(ReserveMsg)
+    def handle_reserve_res(self, pkt: ClassicPacket, msg: ReserveMsg) -> None:
         """
         Primary node handles ``RESERVE_RES`` message from the secondary node.
         """

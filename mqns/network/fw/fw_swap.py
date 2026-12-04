@@ -292,8 +292,7 @@ class _SwapTask:
     def _make_su(self, ends: list[str]) -> SwapUpdateMsg:
         sg = self.sg
         return SwapUpdateMsg(
-            cmd="SWAP_UPDATE",
-            path_id=-1,
+            path_id=SwapUpdateMsg.PATH_ID_PLACEHOLDER,
             swapper=sg.own_node,
             ends=ends,
             expiry=unwrap_cast(self.expiry),
@@ -444,9 +443,9 @@ class ForwarderSwapProc(ForwarderModule):
                     break
 
             if not fp:
-                raise RuntimeError(f"{self}: cannot herald {h.dest} among paths {h.paths} | {h.su}")
+                raise RuntimeError(f"{self}: cannot herald {h.dest} among paths {h.paths} | {h.su.model_dump_json()}")
 
-            h.su["path_id"] = fp.path_id
+            h.su.path_id = fp.path_id
             self.send_msg(self.network.get_node(h.dest), h.su, fp)
 
     def start(self, mq0: MemoryQubit, mq1: MemoryQubit, fp: FibPath) -> None:
@@ -615,35 +614,32 @@ class ForwarderSwapProc(ForwarderModule):
         ):
             self.handle_update(su)
 
-    @fw_signaling_cmd_handler("SWAP_UPDATE")
+    @fw_signaling_cmd_handler("SWAP_UPDATE", SwapUpdateMsg)
     def receive_update(self, msg: SwapUpdateMsg, fp: FibPath) -> None:
         """
         Receive an SWAP_UPDATE signaling message.
         """
-        ends = msg["ends"]
-        if ends[0] == self.node.name:
-            _, o_key, partner, p_key = ends
-        elif ends[2] == self.node.name:
-            partner, p_key, _, o_key = ends
+        if msg.ends[0] == self.node.name:
+            _, o_key, partner, p_key = msg.ends
+        elif msg.ends[2] == self.node.name:
+            partner, p_key, _, o_key = msg.ends
         else:
             raise ValueError(f"SWAP_UPDATE does not address node {self.node.name} | {msg}")
 
-        swapper = msg["swapper"]
-        q_paths = msg["q_paths"]
-        if partner not in fp.route and q_paths:
-            for path_id in q_paths:
+        if partner not in fp.route and msg.q_paths:
+            for path_id in msg.q_paths:
                 fe = self.fib.get_path(path_id)
-                if swapper in fe.route and partner in fe.route:
+                if msg.swapper in fe.route and partner in fe.route:
                     fp = fe
                     break
-        swapper_rank = fp.swap[fp.route.index(swapper)]
+        swapper_rank = fp.swap[fp.route.index(msg.swapper)]
 
         self.handle_update(
             _SwapParsedUpdate(
                 fp=fp,
-                expiry=msg["expiry"],
-                q_paths=q_paths,
-                swapper=swapper,
+                expiry=msg.expiry,
+                q_paths=msg.q_paths,
+                swapper=msg.swapper,
                 swapper_rank=swapper_rank,
                 o_key=o_key,
                 partner=partner,

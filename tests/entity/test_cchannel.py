@@ -1,7 +1,9 @@
-from collections.abc import Callable, Sequence
-from typing import Any, Final, TypedDict, Unpack
+import json
+from collections.abc import Callable, Mapping, Sequence
+from typing import Final, NamedTuple, TypedDict, Unpack
 
 import pytest
+from pydantic import BaseModel
 
 from mqns.entity.cchannel import (
     ClassicChannel,
@@ -10,6 +12,7 @@ from mqns.entity.cchannel import (
     ClassicCommandModule,
     ClassicPacket,
     RecvClassicPacket,
+    classic_cmd_decoder,
     classic_cmd_handler,
 )
 from mqns.entity.node import Application, Node
@@ -28,15 +31,17 @@ class SendRecvApp(Application[Node]):
     def handle_recv(self, event: RecvClassicPacket) -> None:
         self.rx.append(event)
 
-    def send(self, dest: Node, msgs: list[Any]):
+    def send(self, dest: Node, msgs: list[Mapping]):
         for msg in msgs:
             self.n_tx += 1
             self.node.send_cpacket(dest, ClassicPacket(msg, src=self.node, dest=dest))
 
-    def sched_sends(self, n: int, dest: Node, since: float, interval: float, msgs: Callable[[int], list[Any]] = lambda _: [""]):
+    def sched_sends(
+        self, n: int, dest: Node, since: float, interval: float, msgs: Callable[[int], list[Mapping]] = lambda _: [{}]
+    ):
         t = self.simulator.time(sec=since)
         for i in range(n):
-            event = func_to_event(t, self.send, dest, list(msgs(i)))
+            event = func_to_event(t, self.send, dest, msgs(i))
             self.simulator.sched(event)
             t += interval
 
@@ -92,14 +97,18 @@ def test_drop():
 
 
 def test_bandwidth():
-    # 4 octets per packet, 1 packets allowed per 0.010 seconds, 2 packets can be buffered
-    simulator, a0, a1 = make_nodes(bandwidth=400, max_buffer_size=8)
+    def make_packet(i: int) -> list[Mapping]:
+        return [{"I": f"{i:04}"}]
+
+    assert len(json.dumps(make_packet(0)[0])) == 13
+    # 13 octets per packet, 1 packets allowed per 0.010 seconds, 2 packets can be buffered
+    simulator, a0, a1 = make_nodes(bandwidth=1300, max_buffer_size=26)
     # sending 100 packets in 0.1 seconds, 10 are sent on time, 2 are buffered
-    a0.sched_sends(100, a1.node, 1.000, 0.001, lambda i: [f"{i:04}"])
+    a0.sched_sends(100, a1.node, 1.000, 0.001, make_packet)
     simulator.run()
 
     assert a0.n_tx == 100
-    assert [(int(event.t.sec * 1000), event.packet.get()) for event in a1.rx] == [
+    assert [(int(event.t.sec * 1000), event.packet.get()["I"]) for event in a1.rx] == [
         (1000, "0000"),  # sent on time
         (1010, "0001"),  # queued
         (1020, "0002"),  # queued
@@ -125,31 +134,31 @@ class CommandAppA(ClassicCommandDispatcherMixin, Application[Node]):
         super().__init__()
         self.records = set[str]()
 
-    def save(self, pkt: ClassicPacket, msg: SimpleCommand) -> None:
-        _ = pkt
-        self.records.add(msg["cmd"])
+    def save(self, pkt: ClassicPacket, cmd: str) -> None:
+        assert pkt.cmd == cmd
+        self.records.add(cmd)
 
     @classic_cmd_handler("a")
     def handle_a(self, pkt: ClassicPacket, msg: SimpleCommand) -> None:
-        self.save(pkt, msg)
+        self.save(pkt, msg["cmd"])
 
 
 class CommandAppB(CommandAppA):
     @classic_cmd_handler("b")
     def handle_b(self, pkt: ClassicPacket, msg: SimpleCommand) -> None:
-        self.save(pkt, msg)
+        self.save(pkt, msg["cmd"])
 
 
 class CommandAppC(CommandAppA):
     @classic_cmd_handler("c")
     def handle_c(self, pkt: ClassicPacket, msg: SimpleCommand) -> None:
-        self.save(pkt, msg)
+        self.save(pkt, msg["cmd"])
 
 
 class CommandAppD(CommandAppB, CommandAppC):
     @classic_cmd_handler("d")
     def handle_d(self, pkt: ClassicPacket, msg: SimpleCommand) -> None:
-        self.save(pkt, msg)
+        self.save(pkt, msg["cmd"])
 
 
 class CommandModuleE(ClassicCommandModule):
@@ -158,7 +167,7 @@ class CommandModuleE(ClassicCommandModule):
 
     @classic_cmd_handler("e")
     def handle_e(self, pkt: ClassicPacket, msg: SimpleCommand) -> None:
-        self.owner.save(pkt, msg)
+        self.owner.save(pkt, msg["cmd"])
 
 
 class CommandAppE(CommandAppA):
@@ -172,7 +181,7 @@ class CommandAppE(CommandAppA):
 class CommandModuleF(CommandModuleE):
     @classic_cmd_handler("f")
     def handle_f(self, pkt: ClassicPacket, msg: SimpleCommand) -> None:
-        self.owner.save(pkt, msg)
+        self.owner.save(pkt, msg["cmd"])
 
 
 class CommandAppF(CommandAppA):
@@ -218,3 +227,37 @@ def test_dispatch(app_type: type[CommandAppA], expected: dict[str, int]):
 
     simulator.run()
     assert a1.records == expected
+
+
+class SimpleCommandTuple(NamedTuple):
+    cmd: str
+
+
+class SimpleCommandModel(BaseModel):
+    cmd: str
+
+
+class CommandAppDecoded(CommandAppA):
+    @classic_cmd_handler("t")
+    @classic_cmd_decoder(SimpleCommandTuple)
+    def handle_t(self, pkt: ClassicPacket, msg: SimpleCommandTuple) -> None:
+        self.save(pkt, msg.cmd)
+
+    @classic_cmd_handler("m")
+    @classic_cmd_decoder(SimpleCommandModel)
+    def handle_m(self, pkt: ClassicPacket, msg: SimpleCommandModel) -> None:
+        self.save(pkt, msg.cmd)
+
+
+def test_decode():
+    simulator, a0, a1 = make_nodes(app_type=CommandAppDecoded)
+
+    def send(msg: ClassicPacket.Msg):
+        pkt = ClassicPacket(msg, src=a0.node, dest=a1.node)
+        a0.node.send_cpacket(a1.node, pkt)
+
+    send(SimpleCommandModel(cmd="t"))
+    send(SimpleCommandTuple("m")._asdict())
+
+    simulator.run()
+    assert a1.records == {"t", "m"}

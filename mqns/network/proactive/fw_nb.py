@@ -38,12 +38,12 @@ class ProactiveForwarderNorthbound(ForwarderNorthbound):
         self.mux = cast("ProactiveForwarder", fw).mux
         self._fib_erase_delay = to_fib_erase_delay(self.memory.t_cohere)
 
-    @fw_control_cmd_handler("PATH_INSERT")
+    @fw_control_cmd_handler("PATH_INSERT", PathInsertMsg)
     def handle_path_insert(self, msg: PathInsertMsg) -> None:
         """Process a PATH_INSERT control command."""
-        paths = [self._path_convert(inst) for inst in msg["paths"] if self.node.name in inst["route"]]
+        paths = [self._path_convert(inst) for inst in msg.paths if self.node.name in inst["route"]]
 
-        fr = FibRequest(msg["req_id"], [fp for fp, _ in paths], epr_count=msg.get("epr_count", -1))
+        fr = FibRequest(msg.req_id, [fp for fp, _ in paths], epr_count=msg.epr_count)
         self.fib.insert_req(fr)
 
         # Identify left/right channels, allocate qubits and process LinkLayer changes.
@@ -69,10 +69,10 @@ class ProactiveForwarderNorthbound(ForwarderNorthbound):
             purif=inst["purif"],
         ), inst
 
-    @fw_control_cmd_handler("PATH_DELETE")
+    @fw_control_cmd_handler("PATH_DELETE", PathDeleteMsg)
     def handle_path_delete(self, msg: PathDeleteMsg) -> None:
         """Process a PATH_DELETE control command."""
-        fr = self.fib.delete_req(msg["req_id"], delay=self._fib_erase_delay)
+        fr = self.fib.delete_req(msg.req_id, delay=self._fib_erase_delay)
 
         # Identify left/right channels, deallocate qubits and process LinkLayer changes.
         for fp in fr.paths:

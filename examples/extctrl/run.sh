@@ -75,9 +75,13 @@ trap 'info Stopping; kill $(jobs -p) 2>/dev/null || true' EXIT
 
 info Launching data plane '(Python)'
 python extctrl_dp.py --nats_prefix=$NATS_PREFIX "${PY_ARGS[@]}" &
+PY_PID=$!
 
 info Launching control plane '(Rust)'
 cargo run -- --nats_prefix=$NATS_PREFIX "${RS_ARGS[@]}"
 
 info Control plane stopped, giving the data plane a chance to finish and print statistics
-sleep 1
+for I in {1..600}; do
+  kill -0 $PY_PID 2>/dev/null || break
+  sleep 0.1
+done

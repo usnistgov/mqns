@@ -22,7 +22,7 @@ class SendApp(Application[Node]):
         self.simulator.sched(func_to_event(self.simulator.ts, self.send_packet))
 
     def send_packet(self):
-        packet = ClassicPacket(msg=f"Hello,world from {self.node}", src=self.node, dest=self.dest)
+        packet = ClassicPacket(msg={"hello_from": self.node.name}, src=self.node, dest=self.dest)
 
         routes = self.route.query(self.node, self.dest)
         assert len(routes) > 0
@@ -45,9 +45,10 @@ class RecvApp(Application[Node]):
     def RecvClassicPacketHandler(self, event: RecvClassicPacket) -> None:
         packet = event.packet
         msg = packet.get()
-        output = f"{self.node} recv packet: {msg} from {packet.src}->{packet.dest}"
-        print(output)
-        assert output == "<qnode n9> recv packet: Hello,world from <qnode n0> from <qnode n0>-><qnode n9>"
+        print(f"{self.node} recv packet: {msg} from {packet.src}->{packet.dest}")
+        assert packet.src.name == "n0"
+        assert packet.dest.name == "n9"
+        assert msg == {"hello_from": "n0"}
 
 
 def test_classic_forward():

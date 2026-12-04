@@ -5,15 +5,23 @@ from mqns.entity.cchannel.cchannel import (
     RecvClassicPacket,
     extract_cchannel_args,
 )
-from mqns.entity.cchannel.cdispatch import ClassicCommandDispatcherMixin, ClassicCommandModule, classic_cmd_handler
+from mqns.entity.cchannel.cdispatch import (
+    ClassicCommandDispatcherMixin,
+    ClassicCommandModule,
+    classic_cmd_decoder,
+    classic_cmd_handler,
+)
+from mqns.entity.cchannel.counter import ClassicPacketCounters
 
 __all__ = [
+    "classic_cmd_decoder",
     "classic_cmd_handler",
     "ClassicChannel",
     "ClassicChannelInitKwargs",
     "ClassicCommandDispatcherMixin",
     "ClassicCommandModule",
     "ClassicPacket",
+    "ClassicPacketCounters",
     "extract_cchannel_args",
     "RecvClassicPacket",
 ]

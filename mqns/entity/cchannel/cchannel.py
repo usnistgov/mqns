@@ -26,42 +26,60 @@
 #    along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 import json
-from typing import Any, Unpack, cast, final, override
+from collections.abc import Callable, Mapping
+from typing import Final, Protocol, Unpack, cast, final, override
 
 from mqns.entity.base_channel import BaseChannel, BaseChannelInitKwargs
 from mqns.entity.node import Node
 from mqns.simulator import Event, Time
+from mqns.utils import json_default
 
 
 class ClassicPacket:
-    """A classical packet that is encodable as string or bytes."""
+    """A classical packet that carries JSON-encodable ``dict`` as payload."""
 
-    __slots__ = ("src", "dest", "msg", "is_json")
+    class CommandModel(Protocol):
+        """:py:class:`pydantic.BaseModel` with ``"cmd"`` attribute."""
 
-    def __init__(self, msg: Any, *, src: Node, dest: Node):
+        @property
+        def cmd(self) -> str: ...
+
+        def model_dump_json(self) -> str: ...
+
+    type Msg = Mapping | CommandModel
+    """Message type accepted by constructor."""
+
+    __slots__ = ("src", "dest", "json", "cmd")
+
+    src: Final[Node]
+    """Origin node."""
+    dest: Final[Node]
+    """Destination node."""
+    json: Final[str]
+    """JSON-encoded message."""
+    cmd: Final[str | None]
+    """Command name, if the message contains a ``cmd`` key."""
+
+    def __init__(self, msg: Msg, *, src: Node, dest: Node, encoded_json: str | None = None):
         """
         Args:
-            msg: The message content, ``str`` or ``bytes`` or JSON-serializable.
+            msg: The message content, either :py:class:`typing.Mapping` or :py:class:`pydantic.BaseModel`.
             src: Source node.
-            dest: Destination node,
+            dest: Destination node.
+            encoded_json: Pre-encoded JSON, must match ``msg``.
         """
-        self.is_json, self.msg = (False, msg) if isinstance(msg, (str, bytes)) else (True, json.dumps(msg))
         self.src = src
         self.dest = dest
+        if isinstance(msg, Mapping):
+            self.json = encoded_json or json.dumps(msg, default=json_default)
+            self.cmd = msg.get("cmd")
+        else:
+            self.json = encoded_json or msg.model_dump_json()
+            self.cmd = msg.cmd
 
-    def encode(self) -> bytes:
-        """Encode the message to ``bytes`` if it is ``str``."""
-        if isinstance(self.msg, str):
-            return self.msg.encode(encoding="utf-8")
-        assert isinstance(self.msg, bytes)
-        return self.msg
-
-    def get(self) -> Any:
-        """Retrieve the message, decoding JSON if necessary."""
-        return json.loads(self.msg) if self.is_json else self.msg
-
-    def __len__(self) -> int:
-        return len(self.msg)
+    def get(self) -> dict:
+        """Decode the message into ``dict``."""
+        return json.loads(self.json)
 
 
 class ClassicChannelInitKwargs(BaseChannelInitKwargs):
@@ -70,7 +88,8 @@ class ClassicChannelInitKwargs(BaseChannelInitKwargs):
 
 def extract_cchannel_args(args: BaseChannelInitKwargs) -> ClassicChannelInitKwargs:
     """
-    Extract ``ClassicChannelInitKwargs``` from compatible fields of ``QuantumChannelInitKwargs``.
+    Extract :py:class:`ClassicChannelInitKwargs` from compatible fields of
+    :py:class:`~mqns.entity.qchannel.QuantumChannelInitKwargs`.
     """
     d: dict = {k: v for k, v in args.items() if k in ClassicChannelInitKwargs.__annotations__}
     return cast(ClassicChannelInitKwargs, d)
@@ -82,6 +101,11 @@ class ClassicChannel(BaseChannel[Node]):
 
     Note: while this class permits more than two nodes in a classical channel,
     most simulator modules expect exactly two nodes in a classical channel.
+    """
+
+    on_dest_recv: Callable[[ClassicPacket], None] | None = None
+    """
+    Callback when a classic packet is received at its final destination.
     """
 
     def __init__(self, name: str, **kwargs: Unpack[ClassicChannelInitKwargs]):
@@ -98,7 +122,7 @@ class ClassicChannel(BaseChannel[Node]):
         Raises:
             LookupError: The next_hop is not connected to this channel.
         """
-        drop, recv_time = self._send(packet, len(packet), next_hop)
+        drop, recv_time = self._send(packet, len(packet.json), next_hop)
 
         if drop:
             return
@@ -112,7 +136,7 @@ class ClassicChannel(BaseChannel[Node]):
 
 @final
 class RecvClassicPacket(Event):
-    """The event for a Node to receive a classic packet"""
+    """Event for a node to receive a classic packet."""
 
     def __init__(self, cchannel: ClassicChannel, packet: ClassicPacket, dest: Node, *, t: Time):
         super().__init__(t)
@@ -122,8 +146,11 @@ class RecvClassicPacket(Event):
 
     @override
     def invoke(self) -> None:
+        if self.cchannel.on_dest_recv and self.packet.dest is self.dest:
+            self.cchannel.on_dest_recv(self.packet)
+
         self.dest.handle(self)
 
     @override
     def __repr__(self) -> str:
-        return f"RecvClassicPacket dest={self.dest.name} | {self.packet.get()}"
+        return f"RecvClassicPacket dest={self.dest.name} | {self.packet.json}"

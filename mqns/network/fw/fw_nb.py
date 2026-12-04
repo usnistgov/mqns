@@ -10,8 +10,4 @@ class ForwarderNorthbound(ForwarderModule):
 
     def send_reach_epr_count(self, fr: FibRequest) -> None:
         """Send PATH_REACH_EPR_COUNT message to the controller."""
-        msg = PathReachEprCountMsg(
-            cmd="PATH_REACH_EPR_COUNT",
-            req_id=fr.req_id,
-        )
-        self.send_ctrl(msg)
+        self.send_ctrl(PathReachEprCountMsg(req_id=fr.req_id))

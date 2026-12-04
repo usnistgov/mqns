@@ -1,7 +1,7 @@
 from collections.abc import Sequence
 from typing import Literal, NamedTuple, override
 
-from mqns.entity.cchannel import ClassicCommandDispatcherMixin, ClassicPacket, classic_cmd_handler
+from mqns.entity.cchannel import ClassicCommandDispatcherMixin, ClassicPacket, classic_cmd_decoder, classic_cmd_handler
 from mqns.entity.node import Application, Controller, Node
 from mqns.network.fw.message import PathDeleteMsg, PathInsertMsg, PathInstructions, PathReachEprCountMsg
 from mqns.network.fw.routing import ComputeRoutesContext, RoutingPath
@@ -76,12 +76,7 @@ class RoutingController(ClassicCommandDispatcherMixin, Application[Controller]):
 
         self._send_path_command(
             iph,
-            PathInsertMsg(
-                cmd="PATH_INSERT",
-                req_id=req_id,
-                epr_count=epr_count,
-                paths=insts,
-            ),
+            PathInsertMsg(req_id=req_id, epr_count=epr_count, paths=insts),
         )
 
         return iph
@@ -91,25 +86,21 @@ class RoutingController(ClassicCommandDispatcherMixin, Application[Controller]):
         Send a southbound PATH_DELETE command.
 
         Args:
-            iph: Return value of ``RoutingController.path_insert()``.
+            iph: Return value of :py:meth:`RoutingController.path_insert`.
         """
-        self._send_path_command(
-            iph,
-            PathDeleteMsg(
-                cmd="PATH_DELETE",
-                req_id=iph.req_id,
-            ),
-        )
+        self._send_path_command(iph, PathDeleteMsg(req_id=iph.req_id))
 
     def _send_path_command(self, iph: InsertedPathHandle, msg: PathInsertMsg | PathDeleteMsg) -> None:
         req_id, node_names, nodes = iph
-        self.log_debug("%s #%s sendto %s | %s", msg["cmd"], req_id, node_names, msg)
+        encoded_json = msg.model_dump_json()
+        self.log_debug("%s #%s sendto %s | %s", msg.cmd, req_id, node_names, encoded_json)
         for node in nodes:
-            self.node.send_cpacket(node, ClassicPacket(msg, src=self.node, dest=node))
+            self.node.send_cpacket(node, ClassicPacket(msg, src=self.node, dest=node, encoded_json=encoded_json))
 
     @classic_cmd_handler("PATH_REACH_EPR_COUNT")
+    @classic_cmd_decoder(PathReachEprCountMsg)
     def handle_reach_epr_count(self, pkt: ClassicPacket, msg: PathReachEprCountMsg) -> None:
-        req_id = msg["req_id"]
+        req_id = msg.req_id
         end_node = pkt.src.name
 
         req = next((req for req in self.net.requests if req.req_id == req_id), None)
