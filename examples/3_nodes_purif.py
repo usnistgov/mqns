@@ -3,7 +3,7 @@ import pandas as pd
 from tap import Tap
 
 from mqns.network.builder import CTRL_DELAY, NetworkBuilder
-from mqns.network.protocol.consumer import RequestCounters
+from mqns.network.consumer import RequestCounters
 from mqns.simulator import Simulator
 from mqns.utils import log, rng, seed_seq_env
 

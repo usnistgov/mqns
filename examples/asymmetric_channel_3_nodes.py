@@ -21,7 +21,7 @@ from tap import Tap
 
 from mqns.entity.qchannel import LinkArch, LinkArchDimBk, LinkArchSim, LinkArchSr
 from mqns.network.builder import CTRL_DELAY, ChannelParam, NetworkBuilder
-from mqns.network.protocol.consumer import RequestCounters
+from mqns.network.consumer import RequestCounters
 from mqns.simulator import Simulator
 from mqns.utils import log, rng, seed_seq_env, unwrap
 

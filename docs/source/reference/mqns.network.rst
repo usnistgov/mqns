@@ -12,3 +12,4 @@ mqns.network package
    mqns.network.fw
    mqns.network.proactive
    mqns.network.reactive
+   mqns.network.consumer

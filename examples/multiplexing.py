@@ -47,6 +47,7 @@ import numpy as np
 from tap import Tap
 
 from mqns.network.builder import CTRL_DELAY, NetworkBuilder
+from mqns.network.consumer import RequestCounters
 from mqns.network.fw import MultiplexingVector, RoutingPath
 from mqns.network.ll import LinkLayer
 from mqns.network.network import QuantumNetwork
@@ -57,7 +58,6 @@ from mqns.network.proactive import (
     ProactiveForwarder,
     mux_scheme_is_buffer_space,
 )
-from mqns.network.protocol.consumer import RequestCounters
 from mqns.simulator import Simulator
 from mqns.utils import log, rng, seed_seq_env
 
