@@ -32,7 +32,7 @@ import json
 import sys
 from multiprocessing import Pool, freeze_support
 from pathlib import Path
-from typing import Annotated, Self, TypedDict, override
+from typing import Annotated, Literal, Self, override
 
 import numpy as np
 from pydantic import BaseModel, Field, NonNegativeFloat, NonNegativeInt, PositiveFloat, PositiveInt, model_validator
@@ -40,6 +40,7 @@ from tap import Tap
 
 from mqns.entity.qchannel import LinkArchLiteral
 from mqns.network.builder import CTRL_DELAY, ChannelParam, NetworkBuilder, NodeDef, tap_configure
+from mqns.network.proactive import MuxSchemeBufferSpace
 from mqns.network.protocol.consumer import RequestCounters
 from mqns.simulator import Simulator
 from mqns.utils import json_default, log, rng, seed_seq_env, unwrap
@@ -90,6 +91,10 @@ class ParamDef(BaseModel):
     Wait-time cutoff per repeater per channel.
     Set to a value greater than t_cohere to effectively disable wait-time cutoff.
     """
+    select_swap_qubit: Literal["random", "oldest", "newest"]
+    """
+    How does buffer-space multiplexing scheme select a qubit to swap with.
+    """
     p_swap: Annotated[float, Field(ge=0.5, le=1.0)]
     """Success probability of memory-memory swap."""
     swap_delay: NonNegativeFloat
@@ -136,17 +141,18 @@ def make_param_sample() -> ParamDef:
         mem_alloc=[1, 1, 1, 1, 1, 1],  # A-right, B-left, B-right, C-left, C-right, D-left
         swap_rank=[2, 0, 1, 2],  # B swaps before C, A and D have highest rank because they are end nodes
         swap_wait=[1, 1, 1, 1],  # B-left, B-right, C-left, C-right
+        select_swap_qubit="random",
         p_swap=0.5,
         swap_delay=0,
     )
 
 
-class Result(TypedDict):
+class Result(BaseModel):
     seed: int
     """Random seed used in this run."""
-    count: int
+    count: NonNegativeInt
     """Total quantity of EPRs delivered to both end nodes."""
-    rate: float
+    rate: NonNegativeFloat
     """End-to-end rate."""
     fid_mean: float
     """Fidelity mean."""
@@ -176,6 +182,7 @@ def run_simulation(p: ParamDef, seed: int) -> Result:
             bsa_error="PERFECT",  # bsa_error is precomputed in init_fidelity
         )
         .proactive_centralized(
+            mux=MuxSchemeBufferSpace(select_swap_qubit=p.select_swap_qubit),
             p_swap=p.p_swap,
             swap_delay=p.swap_delay,
             swap_error="PERFECT",  # no error applied by the swap gates
@@ -202,7 +209,7 @@ def run_simulation(p: ParamDef, seed: int) -> Result:
         count=req_cnt.n_consumed,
         rate=req_cnt.get_rate(p.sim_duration),
         fid_mean=req_cnt.consumed_avg_fidelity,
-        fid_std=np.std(unwrap(req_cnt.consumed_fidelity_values)).item(),
+        fid_std=0 if len(fid_values) == 0 else np.std(fid_values).item(),
         fid_values=fid_values,
     )
 
