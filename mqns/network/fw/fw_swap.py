@@ -10,7 +10,7 @@ from mqns.network.fw.fib import FibPath, FibSwapGroup
 from mqns.network.fw.fw_module import ForwarderModule, fw_signaling_cmd_handler
 from mqns.network.fw.message import SwapUpdateMsg
 from mqns.simulator import Event, Time, func_to_event
-from mqns.utils import unwrap, unwrap_cast
+from mqns.utils import log, unwrap, unwrap_cast
 
 if TYPE_CHECKING:
     from mqns.network.fw.forwarder import Forwarder
@@ -484,6 +484,7 @@ class ForwarderSwapProc(ForwarderModule):
         self.simulator.sched(func_to_event(finish_time, self._s_finish, arms, fp, error_time, task))
 
         self.log_debug("SWAP_START %s retrieved-from=%s saved-at=%s finish-time=%s", task, task_from, task_saved, finish_time)
+        log.vis("q.swap_start", node=self.node.name)
 
     def _s_get_task(
         self, fp: FibPath, arms: Sequence[_SwapArm], task_via_event: _SwapTask | None = None
@@ -531,6 +532,7 @@ class ForwarderSwapProc(ForwarderModule):
             local_expiry.append(epr.decohere_time.slot)
             phy = self.remote_swapped.pop(arm.o_key, epr)
             phy_eprs.append(phy)
+            log.vis("q.ent_del", id=phy.name)
 
         # If the FIB entry is being uninstalled, local swap is deemed failed.
         if not fp.req.is_active(self.simulator.tc):
@@ -539,6 +541,8 @@ class ForwarderSwapProc(ForwarderModule):
         # Attempt physical swap.
         new_epr, outcome_str, local_success = self._s_physical_swap(error_t, phy_eprs)
         self.log_debug("%s rank=%s | %s x %s = %s", outcome_str, fp.own_swap_rank, arms[0], arms[1], new_epr)
+        if new_epr:
+            log.vis("q.ent_add", id=new_epr.name, a=unwrap_cast(new_epr.src).name, b=unwrap_cast(new_epr.dst).name)
 
         # Release consumed qubits.
         for arm in alive_arms:
@@ -552,6 +556,7 @@ class ForwarderSwapProc(ForwarderModule):
             self.sched_expire_task(task)
 
         self.log_debug("SWAP_FINISH %s retrieved-from=%s saved-at=%s", task, task_from, task_saved)
+        log.vis("q.swap", node=self.node.name, ok=local_success)
         self._heralds(heralds)
 
     def _s_physical_swap(self, error_t: Time, phy_eprs: Sequence[Entanglement]) -> tuple[Entanglement | None, str, bool]:

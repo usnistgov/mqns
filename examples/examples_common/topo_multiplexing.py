@@ -1,7 +1,30 @@
-from mqns.network.builder import NetworkBuilder
+import os.path
+import re
+import xml.etree.ElementTree as ET
+
+from mqns.network.builder import NetworkBuilder, NodeDef
+from mqns.utils import unwrap
 
 END_NODES = ("A", "B", "C", "D", "G", "H", "I", "K", "L", "M")
 """Nodes with degree=1."""
+
+
+def _node_defs() -> list[NodeDef]:
+    ns = {"": "http://www.w3.org/2000/svg"}
+    re_transform = re.compile(r"translate\((\d+)\s+(\d+)\)")
+    doc = ET.parse(os.path.join(os.path.dirname(__file__), "../../docs/source/_static/examples/multiplexing.svg"))
+    svg = doc.getroot()
+    viewport_w = float(svg.attrib["width"])
+    viewport_h = float(svg.attrib["height"])
+
+    node_defs: list[NodeDef] = []
+    for g in svg.iterfind("./g[@transform]/text/..", ns):
+        if (name := unwrap(g.findtext("text", "", ns))) not in "ABCDEFGHIJKLM":
+            continue
+        m_transform = unwrap(re_transform.match(g.attrib["transform"]))
+        x, y = m_transform.group(1, 2)
+        node_defs.append(NodeDef(name, coords=(float(x) / viewport_w, float(y) / viewport_h)))
+    return node_defs
 
 
 def define_topo(
@@ -25,8 +48,9 @@ def define_topo(
     """
     c0, c1 = ch_capacity
     b.topo(
+        nodes=_node_defs(),
         channels=[
-            # left spokes -> E
+            # left spokes to E
             (("A", "E"), 30, (c0, c1)),
             (("B", "E"), 30, (c0, c1)),
             (("C", "E"), 30, (c0, c1)),

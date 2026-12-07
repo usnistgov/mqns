@@ -10,7 +10,7 @@ from mqns.models.epr import Entanglement
 from mqns.network.ll import QubitConsumeEvent, QubitReleasedEvent
 from mqns.network.network import QuantumNetwork
 from mqns.simulator import Time, event_handler
-from mqns.utils import json_encodable
+from mqns.utils import json_encodable, log
 
 
 class RequestLike(Protocol):
@@ -229,6 +229,9 @@ class Consumer(Application[QNode]):
         if epr.consume_with_store_decay_side(now, side=0 if epr.src is self.node else 1):
             role_str = "second"
             self.cnt[req_id].save(now, epr.fidelity)
+            log.vis("q.pair_fidelity", node=self.node.name, fidelity=epr.fidelity)
+        else:
+            log.vis("q.ent_del", id=epr.name)
         self.log_debug("consume EPR %s for request %s: %s", role_str, req_id, epr)
 
         self.memory.read(qubit.addr, remove=True)

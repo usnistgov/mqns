@@ -30,6 +30,7 @@ log.set_default_level("DEBUG")
 
 class Args(Tap):
     sim_duration: float = 3  # simulation duration in seconds
+    vis: str = ""  # save QNET Visualizer log
 
 
 def run_simulation(seed: int, args: Args):
@@ -48,7 +49,8 @@ def run_simulation(seed: int, args: Args):
     )
 
     s = Simulator(0, args.sim_duration + CTRL_DELAY, accuracy=1000000, install_to=(log, net))
-    s.run()
+    with log.vis_to(args.vis, app="asymmetric_channel_memory.py", seed=seed, args=str(args), initial=(net,)):
+        s.run()
 
     #### get stats
     req_cnt = RequestCounters.of(net, 0, "S-D")

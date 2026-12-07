@@ -2,6 +2,7 @@ from collections import deque
 from typing import TYPE_CHECKING, Final, final, override
 
 from mqns.entity.memory import MemoryQubit, QubitState
+from mqns.entity.qchannel import QuantumChannel
 from mqns.models.epr import Entanglement
 from mqns.network.ll.entangle import LLEntangleProc, LLGroup, LLNotifyEvent, ReserveMsg
 from mqns.network.ll.event import LLActivateEvent, QubitReleasedEvent
@@ -127,5 +128,5 @@ class LLNotify2ndEvent(LLNotifyEvent):
     Event to notify the secondary node about successful elementary entanglement.
     """
 
-    def __init__(self, gid: int, key: str, epr: Entanglement, *, t: Time):
-        super().__init__(t, unwrap_cast(epr.dst), unwrap_cast(epr.src), gid, key, epr)
+    def __init__(self, ch: QuantumChannel, gid: int, key: str, epr: Entanglement, *, t: Time):
+        super().__init__(t, unwrap_cast(epr.dst), unwrap_cast(epr.src), ch, gid, key, epr)
