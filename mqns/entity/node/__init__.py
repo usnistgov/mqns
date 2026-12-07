@@ -29,7 +29,7 @@ from typing import cast
 
 from mqns.entity.node.app import Application
 from mqns.entity.node.controller import Controller
-from mqns.entity.node.node import Node
+from mqns.entity.node.node import Node, NodeInitKwargs
 from mqns.entity.node.qnode import QNode
 
 type NodePair = str | tuple[str, str]
@@ -59,6 +59,7 @@ __all__ = [
     "Application",
     "Controller",
     "Node",
+    "NodeInitKwargs",
     "NodePair",
     "QNode",
     "split_node_pair",

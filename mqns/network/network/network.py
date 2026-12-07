@@ -126,7 +126,8 @@ class QuantumNetwork:
         if not log.vis_enabled:
             return
         for node in self.nodes:
-            log.vis("q.node", id=node.name, role="router" if len(node.qchannels) > 1 else "end")
+            pos = None if node.coords is None else [node.coords[0] * 800, node.coords[1] * 600]
+            log.vis("q.node", id=node.name, role="router" if len(node.qchannels) > 1 else "end", pos=pos)
         for ch in self.qchannels:
             log.vis("q.node", id=ch.name, role="station")
             for node in ch.node_list:

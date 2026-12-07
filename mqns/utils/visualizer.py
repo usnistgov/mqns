@@ -84,7 +84,13 @@ class QnetVisualizerMixin:
 
     @overload
     def vis(
-        self, act: Literal["q.node"], *, id: str, role: Literal["end", "router", "station", "channel"], label: str | None = None
+        self,
+        act: Literal["q.node"],
+        *,
+        id: str,
+        role: Literal["end", "router", "station", "channel"],
+        label: str | None = None,
+        pos: list[float] | None = None,
     ) -> None: ...
 
     @overload
