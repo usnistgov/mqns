@@ -144,22 +144,26 @@ class QubitConsumeEvent(Event):
     def __init__(
         self,
         node: QNode,
-        qubit: MemoryQubit,
+        qubit: MemoryQubit | None,
         epr: Entanglement,
         *,
         t: Time,
         req_id: int,
     ):
-        super().__init__(t, f"{qubit.addr}, {epr.name}")
+        super().__init__(t, f"{'measured' if qubit is None else qubit.addr}, {epr.name}")
         self.node = node
         self.qubit = qubit
+        """
+        Memory qubit holding this node's half of the entanglement.
+        None if the qubit was measured early (B Class) and is no longer in memory.
+        """
         self.epr = epr
         self.req_id = req_id
-        assert qubit.state is QubitState.CONSUME, f"unexpected state {qubit.state}"
+        assert qubit is None or qubit.state is QubitState.CONSUME, f"unexpected state {qubit.state}"
 
     @override
     def invoke(self) -> None:
-        assert self.qubit.state is QubitState.CONSUME, f"unexpected state {self.qubit.state}"
+        assert self.qubit is None or self.qubit.state is QubitState.CONSUME, f"unexpected state {self.qubit.state}"
         self.node.handle(self)
 
 
