@@ -37,6 +37,7 @@ class TClassConsumer(Consumer):
 
     @override
     def on_consume(self, event: QubitConsumeEvent) -> None:
+        assert event.qubit is not None, "TClassConsumer does not measure early"
         if event.epr.dst is not self.node:
             self.consume(event.qubit, event.epr, event.req_id)
             return

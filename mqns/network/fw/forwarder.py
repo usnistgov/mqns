@@ -73,6 +73,8 @@ class ForwarderCounters:
         """How many entanglements completed i-th purif round (zero-based index)."""
         self.n_eligible = 0
         """How many entanglements completed all purif rounds and became eligible."""
+        self.n_measured = 0
+        """How many end-node qubits were measured early for a B Class consumer, before end-to-end heralding."""
         self.n_swapped = 0
         """How many physical swaps succeeded."""
         self.n_swap_fail = 0
@@ -118,7 +120,7 @@ class ForwarderCounters:
     def __repr__(self) -> str:
         return (
             f"entg={self.n_entg} purif={self.n_purif} eligible={self.n_eligible} "
-            f"swapped={self.n_swapped} swap-fail={self.n_swap_fail} "
+            f"measured={self.n_measured} swapped={self.n_swapped} swap-fail={self.n_swap_fail} "
             f"su-lower={self.n_su_lower} su-same={self.n_su_same} cutoff-discard={self.n_cutoff}"
         )
 
@@ -173,6 +175,8 @@ class Forwarder(ClassicCommandDispatcherMixin, Application[QNode]):
             error=parse_error(kwargs.get("swap_error"), PerfectErrorModel, -1),
             error_at_finish=kwargs.get("swap_error_at", "s") == "f",
         )
+
+        self._measure_early_cache: bool | None = None
 
         self.entangled_in_external: list[QubitEntangledEvent] = []
         """
@@ -329,9 +333,11 @@ class Forwarder(ClassicCommandDispatcherMixin, Application[QNode]):
         partner_rank = fp.swap[partner_idx := fp.route.index(partner.name)]
         if own_rank > partner_rank:
             # swapping order disallows initiating purif / swap / consumption
+            if self._can_measure_early(qubit, fp, partner_idx):
+                self._measure_early(qubit, fp)
             return
 
-        segment_name = f"{self.node.name}-{partner.name}" if own_idx < partner_idx else f"{partner.name}-{self.node.name}"
+        segment_name = self._segment_name(fp, partner_idx)
         want_rounds = fp.purif.get(segment_name, 0)
         self.log_debug(
             "segment %s (qubit %s) has %s and needs %s purif rounds", segment_name, qubit.addr, qubit.purif_rounds, want_rounds
@@ -435,23 +441,87 @@ class Forwarder(ClassicCommandDispatcherMixin, Application[QNode]):
             self.release_qubit(qubit, need_remove=True)
             return True
 
+        self.log_debug("CONSUME_PASS addr=%s key=%s partner=%s", qubit.addr, qubit.key, qubit.partner)
+        qubit.state = QubitState.CONSUME
+        self._deliver_consume(qubit, epr, fr)
+        return True
+
+    def consume_measured(self, key: str, epr: Entanglement, fp: FibPath) -> None:
+        """
+        Inform ``Consumer`` about an end-to-end entanglement whose local qubit was measured early.
+
+        This is invoked by ``ForwarderSwapProc`` when end-to-end swap heralding arrives for a measured qubit.
+
+        Args:
+            key: Reservation key of the measured qubit.
+            epr: End-to-end entanglement.
+            fp: FIB path entry.
+        """
+        if not (fr := fp.req).is_active(self.simulator.tc):
+            self.log_debug("CONSUME_SKIP key=%s measured reason=req-inactive", key)
+            return
+
+        self.log_debug("CONSUME_PASS key=%s measured | %s", key, epr)
+        self._deliver_consume(None, epr, fr)
+
+    def _deliver_consume(self, qubit: MemoryQubit | None, epr: Entanglement, fr: FibRequest) -> None:
         # If epr_count is unrestricted, fr.epr_count_remain initializes as infinity and remains infinity.
         fr.epr_count_remain -= 1
-
-        self.log_debug(
-            "CONSUME_PASS addr=%s key=%s partner=%s epr-count-remain=%s",
-            qubit.addr,
-            qubit.key,
-            qubit.partner,
-            fr.epr_count_remain,
-        )
+        self.log_debug("epr-count-remain=%s for request %s", fr.epr_count_remain, fr.req_id)
 
         if fr.epr_count_remain == 0:
             self.request_reached_epr_count(fr)
 
-        qubit.state = QubitState.CONSUME
         self.simulator.sched(QubitConsumeEvent(self.node, qubit, epr, t=self.simulator.tc, req_id=fr.req_id))
-        return True
+
+    @property
+    def measure_early(self) -> bool:
+        """Whether the node's consumer measures end-node qubits before end-to-end heralding (B Class)."""
+        if self._measure_early_cache is None:
+            from mqns.network.consumer import Consumer  # noqa: PLC0415 avoid circular import
+
+            consumers = self.node.get_apps(Consumer)
+            self._measure_early_cache = len(consumers) == 1 and consumers[0].measure_early
+        return self._measure_early_cache
+
+    @staticmethod
+    def _segment_name(fp: FibPath, partner_idx: int) -> str:
+        own_idx = fp.own_idx
+        a, b = (own_idx, partner_idx) if own_idx < partner_idx else (partner_idx, own_idx)
+        return f"{fp.route[a]}-{fp.route[b]}"
+
+    def _can_measure_early(self, qubit: MemoryQubit, fp: FibPath, partner_idx: int) -> bool:
+        """
+        Determine whether an end-node qubit waiting for lower-ranked swaps can be measured early.
+
+        This requires a B Class consumer, an active request, and that no further purification involves the qubit:
+        the current segment has completed its purification rounds, and no longer segment between own node and
+        a node beyond the partner requires purification.
+        """
+        if not (self.measure_early and fp.own_is_end_node and fp.req.is_active(self.simulator.tc)):
+            return False
+        if qubit.purif_rounds != fp.purif.get(self._segment_name(fp, partner_idx), 0):
+            return False
+        beyond = range(partner_idx + 1, len(fp.route)) if fp.own_idx < partner_idx else range(partner_idx)
+        return all(fp.purif.get(self._segment_name(fp, j), 0) == 0 for j in beyond)
+
+    def _measure_early(self, qubit: MemoryQubit, fp: FibPath) -> None:
+        """
+        Measure an end-node qubit before end-to-end heralding (B Class), and release it to the link layer.
+
+        Memory decay on own side of the physical entanglement stops at this time.
+        ``ForwarderSwapProc`` keeps track of the measured qubit by its reservation key,
+        until swap heralding either completes the end-to-end entanglement or discards it.
+        """
+        key = unwrap(qubit.key)
+        _, epr = self.memory.read(qubit.addr, has=self.epr_type, remove=True)
+        phy = self.swap.remote_swapped.get(key, epr)
+        phy.freeze_store_decay_side(self.simulator.tc, side=0 if phy.src is self.node else 1)
+
+        self.cnt.n_measured += 1
+        self.log_debug("MEASURE_EARLY addr=%s key=%s partner=%s | %s", qubit.addr, key, qubit.partner, phy)
+        self.release_qubit(qubit)
+        self.swap.add_measured(key, phy)
 
     @abstractmethod
     def find_swap_with(self, mq0: MemoryQubit, epr0: Entanglement, fp: FibPath | None) -> tuple[MemoryQubit, FibPath] | None:
