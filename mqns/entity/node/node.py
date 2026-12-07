@@ -27,7 +27,7 @@
 
 from collections import defaultdict
 from collections.abc import Iterable, Sequence
-from typing import TYPE_CHECKING, Final, cast, override
+from typing import TYPE_CHECKING, Final, TypedDict, Unpack, cast, override
 
 from mqns.entity.entity import Entity
 from mqns.entity.node.app import Application
@@ -39,8 +39,25 @@ if TYPE_CHECKING:
     from mqns.network.network import QuantumNetwork, TimingMode
 
 
+class NodeInitKwargs(TypedDict, total=False):
+    """:py:class:`Node` constructor parameters."""
+
+    coords: tuple[float, float]
+    """X,Y coordinates for visualization, between 0 and 1."""
+
+    apps: Iterable[Application]
+    """
+    Applications on the node.
+    More applications can be added via :py:meth:`~mqns.entity.node.Node.add_apps`.
+    The caller should :py:func:`~copy.deepcopy` when needed to give separate instances to each node.
+    """
+
+
 class Node(Entity):
     """Node is a generic node in the quantum network."""
+
+    coords: Final[tuple[float, float] | None]
+    """X,Y coordinates for visualization, between 0 and 1."""
 
     apps: Final[Sequence[Application]]
     """Applications on this node."""
@@ -48,26 +65,24 @@ class Node(Entity):
     cchannels: Final[Sequence["ClassicChannel"]]
     """Classic channels connected to this node."""
 
-    def __init__(self, name: str, *, apps: Iterable[Application] | None = None):
+    def __init__(self, name: str, **kwargs: Unpack[NodeInitKwargs]):
         """
         Args:
             name: Node name.
-            apps: Applications on the node.
-                  More applications can be added via :py:meth:`~mqns.entity.node.Node.add_apps`.
-                  The caller is responsible for ``deepcopy`` if needed, so that each node has a separate instance.
         """
         super().__init__(name)
-        self._apps = list(apps or [])
+        self._apps = list(kwargs.get("apps", []))
         self._app_by_type: dict[type, Application] | None = None
         self._cchannels: list[ClassicChannel] = []
         self._cchannel_by_dst: dict[Node, ClassicChannel] = {}
 
+        self.coords = kwargs.get("coords")
         self.apps = self._apps
         self.cchannels = self._cchannels
 
     @override
     def install(self, simulator: Simulator) -> None:
-        """Attach ``Simulator`` to entities within node."""
+        """Attach the simulator to entities within the node."""
         super().install(simulator)
         self._install_channels(self._cchannels, self._cchannel_by_dst)
         self._node_install()
@@ -91,7 +106,7 @@ class Node(Entity):
         Dispatch an event to applications.
 
         Multiple applications may have handlers for the same event.
-        They are called in the order as they appear in ``self.apps`` list.
+        They are called in the order as they appear in :py:attr:`apps` list.
         If an application cancel the event, subsequent applications will not be called.
         """
         for app in self.apps:
@@ -105,8 +120,7 @@ class Node(Entity):
 
         Args:
             app: An application or a list of applications.
-                 The caller is responsible for ``deepcopy`` if needed, so that each node has a separate instance.
-
+                 The caller should :py:func:`~copy.deepcopy` when needed to give a separate instance to each node.
         """
         Simulator.ensure_not_installed_to(self)
         if isinstance(app, Application):

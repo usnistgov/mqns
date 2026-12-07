@@ -94,8 +94,8 @@ def make_linear(
         node = QNode(
             f"n{i}",
             apps=[NetworkLayer(), LinkLayer(**ll_args)],
-            memory=QuantumMemory("m1", **memory_args),
         )
+        node.memory = QuantumMemory(f"m{i}", **memory_args)
         net.add_node(node)
         nodes.append(node)
 

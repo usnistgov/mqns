@@ -15,11 +15,10 @@
 #    You should have received a copy of the GNU General Public License
 #    along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-from collections.abc import Iterable, Sequence
-from typing import TYPE_CHECKING, Final, override
+from collections.abc import Sequence
+from typing import TYPE_CHECKING, Final, Unpack, override
 
-from mqns.entity.node.app import Application
-from mqns.entity.node.node import Node
+from mqns.entity.node.node import Node, NodeInitKwargs
 from mqns.simulator import Simulator
 
 if TYPE_CHECKING:
@@ -39,26 +38,18 @@ class QNode(Node):
     qchannels: Final[Sequence["QuantumChannel"]]
     """Quantum channels connected to this node."""
 
-    def __init__(self, name: str, *, apps: Iterable[Application] | None = None, memory: "QuantumMemory|None" = None):
+    def __init__(self, name: str, **kwargs: Unpack[NodeInitKwargs]):
         """
         Args:
             name: Node name.
-            apps: Applications on the node.
-                  More applications can be added via :py:meth:`~mqns.entity.node.Node.add_apps`.
-                  The caller is responsible for ``deepcopy`` if needed, so that each node has a separate instance.
-            memory: Quantum memory to assign to this node.
-                    It can also be assigned later via :py:attr:`memory` setter.
         """
-        super().__init__(name, apps=apps)
+        super().__init__(name, **kwargs)
         self._operators: list[QuantumOperator] = []
         self._qchannels: list[QuantumChannel] = []
         self._qchannel_by_dst: dict[Node, QuantumChannel] = {}
 
         self.operators = self._operators
         self.qchannels = self._qchannels
-
-        if memory is not None:
-            self.memory = memory
 
     @override
     def _node_install(self) -> None:
