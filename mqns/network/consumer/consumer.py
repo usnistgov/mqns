@@ -1,10 +1,12 @@
+from abc import abstractmethod
 from collections import defaultdict
 from typing import Protocol, overload, override
 
 import numpy as np
 
-from mqns.entity.memory import QubitState
+from mqns.entity.memory import MemoryQubit, QubitState
 from mqns.entity.node import Application, NodePair, QNode, split_node_pair
+from mqns.models.epr import Entanglement
 from mqns.network.ll import QubitConsumeEvent, QubitReleasedEvent
 from mqns.network.network import QuantumNetwork
 from mqns.simulator import Time, event_handler
@@ -182,7 +184,11 @@ class RequestCounters:
 
 class Consumer(Application[QNode]):
     """
-    T-class application that consumes entanglements.
+    Consumer application base class, which consumes end-to-end entanglements.
+
+    Each end node consumes its own qubit.
+    The entanglement is counted in ``RequestCounters`` when the second qubit is consumed.
+    Subclasses decide when consumption happens, according to the application class.
     """
 
     def __init__(self):
@@ -199,11 +205,26 @@ class Consumer(Application[QNode]):
 
     @event_handler
     def handle_consume(self, event: QubitConsumeEvent) -> None:
-        now = event.t
-        qubit = event.qubit
-        epr = event.epr
-        req_id = event.req_id
+        self.on_consume(event)
 
+    @abstractmethod
+    def on_consume(self, event: QubitConsumeEvent) -> None:
+        """
+        Handle an end-to-end entanglement delivered by the forwarder.
+
+        Implementation should eventually invoke ``consume``, unless the qubit is lost.
+        """
+
+    def consume(self, qubit: MemoryQubit, epr: Entanglement, req_id: int) -> None:
+        """
+        Consume the qubit and release it back to the link layer.
+
+        Args:
+            qubit: Memory qubit holding this node's half of the entanglement.
+            epr: End-to-end entanglement.
+            req_id: Request ID.
+        """
+        now = self.simulator.tc
         role_str = "first"
         if epr.consume_with_store_decay_side(now, side=0 if epr.src is self.node else 1):
             role_str = "second"

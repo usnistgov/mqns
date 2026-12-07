@@ -6,8 +6,8 @@ import pytest
 
 from mqns.entity.cchannel import ClassicPacketCounters
 from mqns.network.builder import NetworkBuilder
+from mqns.network.consumer import RequestCounters
 from mqns.network.network import Request
-from mqns.network.protocol.consumer import RequestCounters
 from mqns.network.reactive import ReactiveForwarder, ReactiveRoutingController
 from mqns.utils import unwrap
 

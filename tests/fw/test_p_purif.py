@@ -9,10 +9,10 @@ import pytest
 from mqns.entity.memory import MemoryQubit, QuantumMemory, QubitState
 from mqns.models.epr import Entanglement
 from mqns.network.builder import NetworkBuilder
+from mqns.network.consumer import RequestCounters
 from mqns.network.fw import RoutingPath
 from mqns.network.network import Request
 from mqns.network.proactive import ProactiveForwarder
-from mqns.network.protocol.consumer import RequestCounters
 from mqns.simulator import Time
 from mqns.utils import rng, unwrap
 

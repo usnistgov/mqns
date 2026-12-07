@@ -10,6 +10,7 @@ from mqns.models.epr import EprTypeInput
 from mqns.models.error import TimeDecayInput
 from mqns.models.error.input import ErrorModelInputBasic, ErrorModelInputLength
 from mqns.network.builder.topogen import TopoGen
+from mqns.network.consumer import ConsumerInput, parse_consumer
 from mqns.network.fw import Forwarder, ForwarderInitKwargs, RoutingPath, RoutingPathInitArgs
 from mqns.network.ll import LinkLayer, LinkLayerInitKwargs
 from mqns.network.network import QuantumNetwork, Request, TimingMode, TimingModeAsync, TimingModeSync
@@ -21,7 +22,6 @@ from mqns.network.proactive import (
     ProactiveRoutingController,
 )
 from mqns.network.protocol.classicbridge import ClassicBridge
-from mqns.network.protocol.consumer import Consumer
 from mqns.network.reactive import ReactiveForwarder, ReactiveRoutingController
 from mqns.network.route import DijkstraRouteAlgorithm, RouteAlgorithm
 from mqns.utils import unwrap_cast
@@ -200,6 +200,12 @@ class AppsCommonArgs(TypedDict, total=False):
     """
     LinkLayer parameters.
     If ``False``, the LinkLayer application is omitted.
+    """
+
+    consumer: ConsumerInput
+    """
+    Consumer application, see ``parse_consumer``.
+    Default is ``TClassConsumer`` with default parameters.
     """
 
 
@@ -464,6 +470,7 @@ class NetworkBuilder:
             self.timing = TimingModeSync(durations=timing)
 
         self.ll_args = d.pop("ll", {})
+        self.consumer: ConsumerInput = d.pop("consumer", None)
 
         return d
 
@@ -476,7 +483,7 @@ class NetworkBuilder:
             else:
                 ll = [LinkLayer(**(nb.ll_args | cast(LinkLayerInitKwargs, self.ll_args)))]
 
-            nb.qnode.add_apps([*ll, fw(nb), Consumer()])
+            nb.qnode.add_apps([*ll, fw(nb), parse_consumer(self.consumer)])
 
     def proactive_centralized(
         self,

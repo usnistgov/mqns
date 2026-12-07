@@ -10,11 +10,11 @@ from mqns.entity.qchannel import LinkArch, LinkArchAlways, LinkArchDimBk, LinkAr
 from mqns.entity.timer import Timer
 from mqns.models.epr import EprTypeLiteral
 from mqns.network.builder import GridTopoGen, NetworkBuilder, TreeTopoGen
+from mqns.network.consumer import RequestCounters
 from mqns.network.fw import RoutingPath, RoutingPathInitArgs, SwapSequenceInput
 from mqns.network.ll import LinkLayer
 from mqns.network.network import Request, RequestState, TimingMode, TimingModeAsync, TimingModeSync
 from mqns.network.proactive import MuxSchemeInput, ProactiveForwarder
-from mqns.network.protocol.consumer import RequestCounters
 from mqns.network.route import DijkstraRouteAlgorithm, YenRouteAlgorithm
 from mqns.simulator import Time
 
