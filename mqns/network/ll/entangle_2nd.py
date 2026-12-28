@@ -81,6 +81,7 @@ class LLGroup2nd(LLGroup[LLEntangleProc2nd]):
         assert qm is None
         assert mq.state in (QubitState.ACTIVE, QubitState.RESERVED)
         mq.state = QubitState.RAW
+        self.q_dealloc(mq, if_excess=True)
 
     def try_accept_reservation(self, key: str, *, hint: MemoryQubit | None = None) -> bool:
         """
@@ -117,7 +118,11 @@ class LLGroup2nd(LLGroup[LLEntangleProc2nd]):
     @override
     def handle_release(self, event: QubitReleasedEvent) -> None:
         self.log_debug("%s processed", event)
-        if self.ireq_queue and self.try_accept_reservation(self.ireq_queue[0], hint=event.qubit):
+        if (
+            not self.q_dealloc(event.qubit, if_excess=True)
+            and self.ireq_queue
+            and self.try_accept_reservation(self.ireq_queue[0], hint=event.qubit)
+        ):
             self.ireq_queue.popleft()
 
 

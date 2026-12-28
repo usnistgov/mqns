@@ -181,6 +181,7 @@ class LLGroupPri(LLGroup[LLEntangleProcPri]):
         for key in tasks_aborted:
             task = self.oreq_table.pop(key)
             task.mq.state = QubitState.RAW
+            self.q_dealloc(task.mq)
             proc.send_msg(ReserveMsg("RESERVE_ABORT", self.gid, key))
             aborted.append(task)
 
@@ -336,7 +337,7 @@ class LLGroupPri(LLGroup[LLEntangleProcPri]):
         self.log_debug("%s processed", event)
         if event.is_decoh:
             proc.cnt.n_decoh += 1
-        if self.delete_event.get() is None and proc.node.timing.is_async():
+        if not self.q_dealloc(event.qubit, if_excess=True) and self.delete_event.get() is None and proc.node.timing.is_async():
             self.start_reservation(event.qubit)
 
 

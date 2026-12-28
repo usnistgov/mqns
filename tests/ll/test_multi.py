@@ -5,21 +5,21 @@ Test suite for LinkLayer focused on having multiple groups.
 import pytest
 
 from mqns.entity.qchannel import LinkArchSr
-from mqns.simulator import Simulator
+from mqns.network.ll import LinkLayer
+from mqns.simulator import Simulator, func_to_event
 from mqns.utils import log
 
 from .ll_common import check_link_arch_delays, force_attempts, ll_group, make_linear
 
 
 @pytest.mark.parametrize(
-    ("has_gid", "t0", "errmsg"),
+    ("has_gid", "errmsg"),
     [
-        pytest.param(None, None, "channel not activated", id="no-channel"),
-        pytest.param(1, None, "does not have active group 7", id="no-group"),
-        pytest.param(7, 0.2, "already has active group 7", id="duplicate-group"),
+        pytest.param(None, "channel not activated", id="no-channel"),
+        pytest.param(1, "does not have active group 7", id="no-group"),
     ],
 )
-def test_error_gid(has_gid: int | None, t0: float | None, errmsg: str):
+def test_error_gid(has_gid: int | None, errmsg: str):
     """
     Test error conditions caused by absent/duplicate channel or group.
     """
@@ -31,9 +31,7 @@ def test_error_gid(has_gid: int | None, t0: float | None, errmsg: str):
 
     if has_gid is not None:
         ll_group(nl1, nl2, has_gid).activate(0.1)
-    grp7 = ll_group(nl1, nl2, 7).deactivate(0.3)
-    if t0 is not None:
-        grp7.activate(t0)
+    ll_group(nl1, nl2, 7).deactivate(0.3)
 
     with pytest.raises(RuntimeError, match=errmsg):
         simulator.run()
@@ -73,7 +71,7 @@ def test_error_roles(roles1: tuple[bool, bool], roles2: tuple[bool, bool] | None
 
 def test_multi_channel():
     """
-    Test multiple active channels.
+    Test multiple active channels, with fixed qubit quantity targets.
     """
     net, _, (ll1, ll2, ll3), (nl1, nl2, nl3) = make_linear(
         3,
@@ -98,7 +96,7 @@ def test_multi_channel():
 
 def test_multi_group():
     """
-    Test multiple active groups on the same channel.
+    Test multiple active groups on the same channel, with fixed qubit quantity targets.
     """
     net, _, (ll1, ll2), (nl1, nl2) = make_linear(
         qchannel_args={"delay": 0.005},
@@ -120,6 +118,50 @@ def test_multi_group():
     # All attempts should be initiated by ll1.
     assert ll1.cnt.n_attempts > 0
     assert ll2.cnt.n_attempts == 0
+
+
+def test_q_target():
+    """
+    Test changing qubit quantity targets.
+    """
+    net, _, _, (nl1, nl2, nl3) = make_linear(
+        3,
+        qchannel_args={"delay": 0.005},
+        memory_args={"capacity": 4, "t_cohere": 0.2},
+    )
+    simulator = Simulator(0.0, 3.0, install_to=(log, net))
+
+    grp1 = ll_group(nl1, nl2, 1)
+    grp2 = ll_group(nl1, nl2, 2)
+    grp3 = ll_group(nl2, nl3, 3)
+
+    def check_allocs(t: float, expected: tuple[int, ...]) -> None:
+        def assert_grp_alloc() -> None:
+            actual: list[int] = []
+            for h in grp1, grp2, grp3:
+                for a, b in (h.src, h.dst), (h.dst, h.src):
+                    proc = a.get_app(LinkLayer).entangle_by_peer[b.name]
+                    grp = proc.groups_active.get(h.gid) or proc.groups_draining.get(h.gid)
+                    if grp is None:
+                        actual.append(0)
+                    else:
+                        actual.append(len(grp.qubits))
+            assert tuple(actual) == expected
+
+        event = func_to_event(simulator.time(sec=t), assert_grp_alloc)
+        event.priority = 10000
+        simulator.sched(event)
+
+    grp1.activate(0.1, n=1)
+    grp2.activate(0.1, n=1)
+    grp3.activate(0.1, n=1)
+    check_allocs(0.1, (1, 1, 1, 1, 1, 1))
+    grp1.activate(1.1, n=2)
+    check_allocs(1.1, (2, 2, 1, 1, 1, 1))
+    grp1.activate(2.1, n=1)
+    check_allocs(2.3, (1, 1, 1, 1, 1, 1))
+
+    simulator.run()
 
 
 @pytest.mark.parametrize(
