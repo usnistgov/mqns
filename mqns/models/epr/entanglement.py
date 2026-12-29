@@ -206,6 +206,27 @@ class Entanglement(QuantumModel):
         self.consumed_sides |= side_bit
         return self.consumed_sides == 0b11
 
+    def freeze_store_decay_side(self, now: Time, *, side: int) -> None:
+        """
+        Apply memory time-based decay for one qubit in this EPR, and then stop further decay on that side.
+
+        This is used when the qubit is measured early, so that it no longer resides in quantum memory.
+
+        Args:
+            now: Current time point.
+            side: 0 for left side, 1 for right side.
+
+        This differs from ``consume_with_store_decay_side()`` in that:
+        * ``fidelity_time`` is not updated, so that the other side can update from the same origin time.
+        * The side's decay function is replaced with a no-op, so that subsequent ``apply_store_decays()``,
+          ``swap()``, and ``consume_with_store_decay_side()`` do not apply further decay on that side.
+        """
+        assert self.consumed_sides == 0b00
+        self.store_decays[side](self, now - self.fidelity_time)
+        decays = list(self.store_decays)
+        decays[side] = time_decay_nop
+        self.store_decays = decays[0], decays[1]
+
     @staticmethod
     def swap[E: Entanglement](
         epr0: E,

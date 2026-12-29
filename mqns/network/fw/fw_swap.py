@@ -381,6 +381,15 @@ class ForwarderSwapProc(ForwarderModule):
         * Value: SwapTask instance.
         """
 
+        self.measured: dict[str, Entanglement] = {}
+        """
+        End-node qubits measured early for a B Class consumer, awaiting end-to-end swap heralding.
+        The memory qubit has been released, but SWAP_UPDATE messages still refer to its reservation key.
+
+        * Key: MemoryQubit reservation key at the time of measurement.
+        * Value: Physical EPR object.
+        """
+
     def install(self, fw: "Forwarder") -> None:
         super().install(fw)
 
@@ -396,6 +405,7 @@ class ForwarderSwapProc(ForwarderModule):
         This function is scheduled automatically at the end of a finite simulation.
         """
         max_table_size = 0
+        # .measured is not checked: like a qubit stored in memory, it may legitimately await heralding at the end.
         for attr in ("waiting_su", "remote_swapped", "task_by_qubit"):
             table = getattr(self, attr)
             if n := len(table):
@@ -414,6 +424,7 @@ class ForwarderSwapProc(ForwarderModule):
         assert not self.waiting_su, f"waiting_su is not empty {self.waiting_su}"
         self.remote_swapped.clear()
         self.task_by_qubit.clear()
+        self.measured.clear()
 
     def handle_decohere(self, key: str) -> None:
         """
@@ -428,7 +439,36 @@ class ForwarderSwapProc(ForwarderModule):
             deleted_from.append(f"remote_swapped[{key}]")
         if self.task_by_qubit.pop(key, None):
             deleted_from.append(f"task_by_qubit[{key}]")
+        if self.measured.pop(key, None):
+            deleted_from.append(f"measured[{key}]")
         self.log_debug("DECOHERE key=%s deleted-from=%s", key, deleted_from)
+
+    def add_measured(self, key: str, epr: Entanglement) -> None:
+        """
+        Track an end-node qubit measured early, after the memory qubit has been released.
+
+        This is invoked by ``Forwarder`` for a B Class consumer.
+        The record is discarded when the entanglement decoheres, in the same way as the qubit would have been.
+        Any SWAP_UPDATE buffered for this qubit is processed.
+
+        Args:
+            key: Reservation key of the measured qubit.
+            epr: Physical EPR object.
+        """
+        self._put_measured(key, epr)
+        if su := self.waiting_su.pop(key, None):
+            self.handle_update(su)
+
+    def _put_measured(self, key: str, epr: Entanglement) -> None:
+        self.measured[key] = epr
+        self.simulator.sched(func_to_event(epr.decohere_time, self._expire_measured, key, epr))
+
+    def _expire_measured(self, key: str, epr: Entanglement) -> None:
+        if self.measured.get(key) is not epr:
+            # Already completed, discarded, or replaced by a swapped EPR.
+            return
+        epr.is_decohered = True
+        self.handle_decohere(key)
 
     def _heralds(self, heralds: list[_SwapHerald]) -> None:
         """
@@ -655,6 +695,10 @@ class ForwarderSwapProc(ForwarderModule):
             self.log_debug("INT phase is over -> stop swaps")
             return
 
+        if su.o_key in self.measured:
+            self._u_measured(su)
+            return
+
         # Defer after QubitEntangledEvent arrives.
         if (qubit_pair := self.memory.read(su.o_key)) and qubit_pair[0].state is QubitState.RESERVED:
             self.waiting_su[su.o_key] = su
@@ -738,6 +782,46 @@ class ForwarderSwapProc(ForwarderModule):
         mq.purif_rounds = 0
         mq.state = QubitState.PURIF
         self.fw.qubit_is_purif(mq, su.fp, partner)
+
+    def _u_measured(self, su: _SwapParsedUpdate) -> None:
+        """Process SWAP_UPDATE for an end-node qubit that was measured early (B Class)."""
+        assert su.swapper_rank < su.fp.own_swap_rank, "measured qubit is only at an end node"
+        new_phy = self.remote_swapped.pop(su.o_key, None)
+
+        # Post-selection: discard the measurement if the lower-ranked swap failed, had conflict path, or expired.
+        if not su.q_paths or su.expiry <= self.simulator.tc.slot:
+            del self.measured[su.o_key]
+            reason_i, reason = (3, "failure") if su.expiry == 0 else (4, "conflict") if not su.q_paths else (2, "expiry")
+            self.fw_cnt.n_su_lower[reason_i] += 1
+            self.log_debug("discarding measured key=%s reason=lower-swap-%s | %s", su.o_key, reason, new_phy)
+            return
+        assert new_phy, f"new_phy not found for {su.o_key}"
+
+        if new_phy.src is self.node:
+            partner = unwrap_cast(new_phy.dst)
+        elif new_phy.dst is self.node:
+            partner = unwrap_cast(new_phy.src)
+        else:
+            raise ValueError(f"new_phy does not match node {self.node.name} | {new_phy}")
+        assert partner.name == su.partner
+
+        self.fw_cnt.n_su_lower[0] += 1
+        self.log_debug(
+            "segment %s-%s swap completed for rank %s, measured key=%s",
+            unwrap_cast(new_phy.src).name,
+            unwrap_cast(new_phy.dst).name,
+            su.swapper_rank,
+            su.o_key,
+        )
+
+        fp = su.fp
+        if fp.swap[fp.route.index(partner.name)] < fp.own_swap_rank:
+            # More swaps are needed before the entanglement reaches the other end node.
+            self._put_measured(su.o_key, new_phy)
+            return
+
+        del self.measured[su.o_key]
+        self.fw.consume_measured(su.o_key, new_phy, fp)
 
     def _u_same(
         self,

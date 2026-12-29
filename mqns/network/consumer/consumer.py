@@ -1,6 +1,6 @@
 from abc import abstractmethod
 from collections import defaultdict
-from typing import Protocol, overload, override
+from typing import ClassVar, Protocol, overload, override
 
 import numpy as np
 
@@ -191,6 +191,11 @@ class Consumer(Application[QNode]):
     Subclasses decide when consumption happens, according to the application class.
     """
 
+    measure_early: ClassVar[bool] = False
+    """
+    Whether the forwarder should measure end-node qubits before end-to-end swap heralding (B Class).
+    """
+
     def __init__(self):
         self.cnt = defaultdict[int, RequestCounters](RequestCounters)
         """
@@ -215,12 +220,13 @@ class Consumer(Application[QNode]):
         Implementation should eventually invoke ``consume``, unless the qubit is lost.
         """
 
-    def consume(self, qubit: MemoryQubit, epr: Entanglement, req_id: int) -> None:
+    def consume(self, qubit: MemoryQubit | None, epr: Entanglement, req_id: int) -> None:
         """
         Consume the qubit and release it back to the link layer.
 
         Args:
-            qubit: Memory qubit holding this node's half of the entanglement.
+            qubit: Memory qubit holding this node's half of the entanglement,
+                   or None if it was measured early and already released.
             epr: End-to-end entanglement.
             req_id: Request ID.
         """
@@ -231,6 +237,8 @@ class Consumer(Application[QNode]):
             self.cnt[req_id].save(now, epr.fidelity)
         self.log_debug("consume EPR %s for request %s: %s", role_str, req_id, epr)
 
+        if qubit is None:
+            return
         self.memory.read(qubit.addr, remove=True)
         qubit.state = QubitState.RELEASE
         self.simulator.sched(QubitReleasedEvent(self.node, qubit, t=now))
