@@ -40,8 +40,8 @@ from tap import Tap
 
 from mqns.entity.qchannel import LinkArchLiteral
 from mqns.network.builder import CTRL_DELAY, ChannelParam, NetworkBuilder, NodeDef, tap_configure
+from mqns.network.consumer import RequestCounters
 from mqns.network.proactive import MuxSchemeBufferSpace
-from mqns.network.protocol.consumer import RequestCounters
 from mqns.simulator import Simulator
 from mqns.utils import json_default, log, rng, seed_seq_env, unwrap
 

@@ -263,6 +263,9 @@ class QuantumMemory(EventDispatcherMixin, Entity):
             self._usage -= 1
             self._storage[qubit.addr] = qubit, None
 
+            if isinstance(epr := data, Entanglement):
+                epr.vis_q_ent_del()
+
         return qubit, data
 
     def write(self, key: int | str, data: QuantumModel, *, replace=False) -> MemoryQubit:

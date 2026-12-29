@@ -10,7 +10,7 @@ from mqns.network.ll.entangle import LLEntangleProc, LLGroup, LLNotifyEvent, Res
 from mqns.network.ll.entangle_2nd import LLNotify2ndEvent
 from mqns.network.ll.event import LLActivateEvent, OnAttemptSuccess, QubitReleasedEvent
 from mqns.simulator import Event, EventHandleSlot, Time
-from mqns.utils import AutoIncrementIdentifier, unwrap, unwrap_cast
+from mqns.utils import AutoIncrementIdentifier, log, unwrap, unwrap_cast
 
 if TYPE_CHECKING:
     from mqns.network.ll.linklayer import LinkLayer
@@ -313,7 +313,15 @@ class LLGroupPri(LLGroup[LLEntangleProcPri]):
         # Schedule EPR delivery events on both nodes.
         simulator = self.proc.simulator
         simulator.sched(LLNotifyPriEvent(self, task, epr, t=task.t_notify_pri))
-        simulator.sched(LLNotify2ndEvent(self.gid, task.key, epr, t=task.t_notify_2nd))
+        simulator.sched(LLNotify2ndEvent(ch := self.proc.ch, self.gid, task.key, epr, t=task.t_notify_2nd))
+
+        if log.vis_enabled:
+            now = self.proc.simulator.tc
+            tau_a = (task.t_notify_pri - now).sec
+            tau_b = (task.t_notify_2nd - now).sec
+            if ch.node_list[1] is self.proc.ll.node:
+                tau_a, tau_b = tau_b, tau_a
+            log.vis("q.link_herald", link=ch.name, tau_A=tau_a, tau_B=tau_b)
 
     def before_notify(self, task: "_EntangleTask") -> None:
         """
@@ -379,7 +387,7 @@ class LLNotifyPriEvent(LLNotifyEvent):
         *,
         t: Time,
     ):
-        super().__init__(t, unwrap_cast(epr.src), unwrap_cast(epr.dst), grp.gid, task.key, epr)
+        super().__init__(t, unwrap_cast(epr.src), unwrap_cast(epr.dst), grp.proc.ch, grp.gid, task.key, epr)
         self.grp = grp
         self.task = task
 

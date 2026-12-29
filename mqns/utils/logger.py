@@ -1,30 +1,46 @@
 import os
 import sys
 from logging import DEBUG, ERROR, INFO, WARNING, Logger, LoggerAdapter, StreamHandler, getLogger
-from typing import TYPE_CHECKING, Any, Literal, cast, override
+from typing import Any, Literal, Protocol, cast, override
 
-if TYPE_CHECKING:
-    from mqns.simulator import Simulator
+from mqns.utils.types import unwrap_cast
+from mqns.utils.visualizer import QnetVisualizerMixin
 
 
-class CustomAdapter(LoggerAdapter):
-    def __init__(self, logger: Logger):
-        super().__init__(logger)
-        self._simulator: Simulator | None = None
+class SimulatorLike(Protocol):
+    _pool: Any
+    accuracy: int
+    tc: Any
+
+
+class CustomAdapter(LoggerAdapter, QnetVisualizerMixin):
+    _simulator: SimulatorLike | None = None
+
+    @property
+    def _now(self) -> float:
+        """
+        Retrieve current timestamp in seconds.
+
+        Pre-conditions:
+
+        * ``self._simulator`` must exist.
+        """
+        simulator = unwrap_cast(self._simulator)
+        return simulator._pool.tc / simulator.accuracy
 
     @override
     def process(self, msg, kwargs):
         if self._simulator:
-            msg = f"[{self._simulator.tc}] {msg}"
+            msg = f"[{self._now}] {msg}"
         return msg, kwargs
 
-    def install(self, simulator: "Simulator|None"):
+    def install(self, simulator: SimulatorLike | None) -> None:
         """
         Prepend simulator timestamp to log entries.
         """
         self._simulator = simulator
 
-    def set_default_level(self, dflt_level: Literal["CRITICAL", "FATAL", "ERROR", "WARN", "INFO", "DEBUG"]):
+    def set_default_level(self, dflt_level: Literal["CRITICAL", "FATAL", "ERROR", "WARN", "INFO", "DEBUG"]) -> None:
         """
         Configure logging level.
 
@@ -40,7 +56,7 @@ class CustomAdapter(LoggerAdapter):
 
 log = CustomAdapter(getLogger("mqns"))
 """
-The default ``logger`` used by MQNS.
+The default logger used by MQNS.
 """
 
 log.set_default_level("INFO")

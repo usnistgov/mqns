@@ -38,7 +38,7 @@ from mqns.models.core.state import QUBIT_STATE_P, QubitRho, build_qubit_state, q
 from mqns.models.error import ErrorModel, PerfectErrorModel, TimeDecayFunc, time_decay_nop
 from mqns.models.qubit import CNOT, H, Qubit, X, Z
 from mqns.simulator import Time
-from mqns.utils import AutoIncrementIdentifier, rng
+from mqns.utils import AutoIncrementIdentifier, log, rng
 
 if TYPE_CHECKING:
     from mqns.entity.node import QNode
@@ -116,6 +116,7 @@ class Entanglement(QuantumModel):
     * 0b01: Left side.
     * 0b10: Right side.
     """
+    _vis_deleted: bool = False
 
     def __init__(self, **kwargs: Unpack[EntanglementInitKwargs]):
         """
@@ -376,6 +377,15 @@ class Entanglement(QuantumModel):
             Z(q2)
 
         return q2
+
+    def vis_q_ent_del(self) -> None:
+        """
+        Log ``q.ent_del`` entry for QNET Visualizer.
+        """
+        if self._vis_deleted:
+            return
+        self._vis_deleted = True
+        log.vis("q.ent_del", id=self.name)
 
     def __repr__(self) -> str:
         return ", ".join(_describe(self)) + ")"

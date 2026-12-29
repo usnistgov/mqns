@@ -30,9 +30,9 @@ from collections.abc import Callable, Mapping
 from typing import Final, Protocol, Unpack, cast, final, override
 
 from mqns.entity.base_channel import BaseChannel, BaseChannelInitKwargs
-from mqns.entity.node import Node
+from mqns.entity.node import Controller, Node
 from mqns.simulator import Event, Time
-from mqns.utils import json_default
+from mqns.utils import json_default, log
 
 
 class ClassicPacket:
@@ -111,7 +111,11 @@ class ClassicChannel(BaseChannel[Node]):
     def __init__(self, name: str, **kwargs: Unpack[ClassicChannelInitKwargs]):
         super().__init__(name, **kwargs)
 
-    def send(self, packet: ClassicPacket, next_hop: Node):
+    @property
+    def vis_id(self) -> str:
+        return f"cchannel:{self.name}"
+
+    def send(self, pkt: ClassicPacket, next_hop: Node) -> None:
         """
         Send a classical packet.
 
@@ -122,16 +126,27 @@ class ClassicChannel(BaseChannel[Node]):
         Raises:
             LookupError: The next_hop is not connected to this channel.
         """
-        drop, recv_time = self._send(packet, len(packet.json), next_hop)
+        drop, recv_time = self._send(pkt, len(pkt.json), next_hop)
 
         if drop:
+            log.vis("c.drop", chan=self.vis_id, kind=pkt.cmd or "(pkt)", reason="drop")
             return
 
-        event = RecvClassicPacket(self, packet, next_hop, t=recv_time)
-        self.simulator.sched(event)
+        if log.vis_enabled and Controller not in (type(node) for node in self.node_list):
+            log.vis(
+                "c.msg",
+                chan=self.vis_id,
+                dir="BA" if self.node_list[0] is next_hop else "AB",
+                kind=pkt.cmd or "(pkt)",
+                sent=self.simulator.tc.sec,
+                arrive=recv_time.sec,
+                wait=0,
+            )
+
+        self.simulator.sched(RecvClassicPacket(self, pkt, next_hop, t=recv_time))
 
     def __repr__(self) -> str:
-        return "<cchannel " + self.name + ">"
+        return f"<cchannel {self.name}>"
 
 
 @final

@@ -4,7 +4,7 @@ from typing import ClassVar, Literal, Self, TypedDict, Unpack, cast, overload
 
 from mqns.entity.cchannel import ClassicChannel
 from mqns.entity.memory import QuantumMemory, QuantumMemoryInitKwargs
-from mqns.entity.node import Application, Controller, NodePair, QNode, split_node_pair
+from mqns.entity.node import Application, Controller, NodeInitKwargs, NodePair, QNode, split_node_pair
 from mqns.entity.qchannel import LinkArchInput, QuantumChannel
 from mqns.models.epr import EprTypeInput
 from mqns.models.error import TimeDecayInput
@@ -48,8 +48,12 @@ def _name_nodes(n: int, nodes_naming: Literal["n1", "A", "R1", "R"]) -> Sequence
         return ["S", *(f"R{i}" for i in range(1, n - 1)), "D"]
 
 
-class NodeArgs(TypedDict, total=False):
-    """Node parameters."""
+class NodeArgs(NodeInitKwargs, total=False):
+    """
+    Node parameters.
+
+    The ``apps=`` key cannot be used.
+    """
 
     mem_capacity: int
     """Memory capacity, defaults to ``-1`` for deriving from channel capacities."""
@@ -75,7 +79,10 @@ class _NodeBuilder:
     DFLT_T_COHERE: ClassVar = 0.02
 
     def __init__(self, name: str, d: NodeArgs):
-        self.qnode = QNode(name)
+        qnode_kwargs: dict = {k: v for k, v in d.items() if k in NodeInitKwargs.__annotations__}
+        if "apps" in qnode_kwargs:
+            raise ValueError("apps= is not allowed in topology definition")
+        self.qnode = QNode(name, **qnode_kwargs)
         mem_capacity = d.get("mem_capacity", -1)
         self.mem_args = QuantumMemoryInitKwargs(
             capacity=max(0, mem_capacity),
