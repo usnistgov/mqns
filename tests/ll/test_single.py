@@ -13,7 +13,7 @@ from mqns.network.network import TimingModeSync
 from mqns.simulator import Simulator, func_to_event
 from mqns.utils import log
 
-from .ll_common import activate_group, check_link_arch_delays, force_attempts, make_linear
+from .ll_common import check_link_arch_delays, force_attempts, ll_group, make_linear
 
 
 @pytest.mark.parametrize("epr_type", [WernerStateEntanglement, MixedStateEntanglement])
@@ -25,7 +25,7 @@ def test_basic(monkeypatch: pytest.MonkeyPatch, epr_type: type[Entanglement]):
     )
     simulator = Simulator(0.0, 20.0, install_to=(log, net))
 
-    activate_group(0.5, 9.4, nl1, nl2, gid=7)
+    ll_group(nl1, nl2, 7).activate(0.5).deactivate(9.4)
     check_link_arch_delays(0.5, ch, attempt_interval=0.2, d_notify_pri=0.2, d_notify_2nd=0.2)
     force_attempts(monkeypatch, ll1, n2=[1, 2, 1])
 
@@ -90,7 +90,7 @@ def test_skip_ahead():
     )
     simulator = Simulator(0.0, 10.0, install_to=(log, net))
 
-    activate_group(0.5, None, nl1, nl2, gid=7)
+    ll_group(nl1, nl2, 7).activate(0.5)
 
     simulator.run()
 
@@ -129,7 +129,7 @@ def test_timing_sync(qchannel_delay: float, t_entangle: list[float]):
     )
     simulator = Simulator(0.0, 6.1, install_to=(log, net))
 
-    activate_group(0.1, 5.9, nl1, nl2, gid=7)
+    ll_group(nl1, nl2, 7).activate(0.1).deactivate(5.9)
     simulator.run()
 
     for nl in nl1, nl2:
@@ -189,7 +189,7 @@ def test_deactivate(
 
     nl1.check_epr_creation_prior = 0.3
     nl2.check_epr_creation_prior = 0.6
-    activate_group(0.1, t_delete, nl1, nl2, gid=7)
+    ll_group(nl1, nl2, 7).activate(0.1).deactivate(t_delete)
     check_link_arch_delays(0.1, ch, attempt_interval=0.6, d_notify_pri=0.3, d_notify_2nd=0.6)
     force_attempts(monkeypatch, ll1, n2=[1, 4, 1, 10000])
 

@@ -8,7 +8,7 @@ from mqns.entity.qchannel import LinkArchSr
 from mqns.simulator import Simulator
 from mqns.utils import log
 
-from .ll_common import activate_group, check_link_arch_delays, force_attempts, make_linear
+from .ll_common import check_link_arch_delays, force_attempts, ll_group, make_linear
 
 
 @pytest.mark.parametrize(
@@ -23,15 +23,17 @@ def test_error_gid(has_gid: int | None, t0: float | None, errmsg: str):
     """
     Test error conditions caused by absent/duplicate channel or group.
     """
-    net, _, (ll1, ll2), (nl1, nl2) = make_linear(
+    net, _, _, (nl1, nl2) = make_linear(
         qchannel_args={"delay": 0.005},
         memory_args={"capacity": 2, "t_cohere": 0.1},
     )
     simulator = Simulator(0.0, 1.0, install_to=(log, net))
 
     if has_gid is not None:
-        activate_group(0.1, None, nl1, nl2, gid=has_gid)
-    activate_group(t0, 0.3, nl1, nl2, gid=7)
+        ll_group(nl1, nl2, has_gid).activate(0.1)
+    grp7 = ll_group(nl1, nl2, 7).deactivate(0.3)
+    if t0 is not None:
+        grp7.activate(t0)
 
     with pytest.raises(RuntimeError, match=errmsg):
         simulator.run()
@@ -56,9 +58,9 @@ def test_error_roles(roles1: tuple[bool, bool], roles2: tuple[bool, bool] | None
     )
     simulator = Simulator(0.0, 1.0, install_to=(log, net))
 
-    activate_group(0.1, None, nl1, nl2, gid=1, roles=roles1)
+    ll_group(nl1, nl2, 1).activate(0.1, roles=roles1)
     if roles2:
-        activate_group(0.2, None, nl1, nl2, gid=2, roles=roles2)
+        ll_group(nl1, nl2, 2).activate(0.1, roles=roles2)
 
     if errmsg is None:
         simulator.run()
@@ -80,9 +82,8 @@ def test_multi_channel():
     )
     simulator = Simulator(0.0, 10.0, install_to=(log, net))
 
-    activate_group(0.1, 9.9, nl1, nl2, gid=1)
-    activate_group(0.1, 9.9, nl3, nl2, gid=1)
-
+    ll_group(nl1, nl2, 1).activate(0.1)
+    ll_group(nl3, nl2, 1).activate(0.1)
     simulator.run()
 
     for ll, nl in (ll1, nl1), (ll2, nl2), (ll3, nl3):
@@ -105,11 +106,10 @@ def test_multi_group():
     )
     simulator = Simulator(0.0, 10.0, install_to=(log, net))
 
-    activate_group(0.1, 9.9, nl1, nl2, gid=1, n=1)
-    activate_group(0.1, 9.9, nl1, nl2, gid=2, n=2)
-    activate_group(0.1, 9.9, nl1, nl2, gid=3, n=3)
-    activate_group(0.1, 9.9, nl1, nl2, gid=4, n=4)
-
+    ll_group(nl1, nl2, 1).activate(0.1, n=1)
+    ll_group(nl1, nl2, 2).activate(0.1, n=2)
+    ll_group(nl1, nl2, 3).activate(0.1, n=3)
+    ll_group(nl1, nl2, 4).activate(0.1, n=4)
     simulator.run()
 
     for ll, nl in (ll1, nl1), (ll2, nl2):
@@ -221,8 +221,11 @@ def test_reactivate(
     )
     simulator = Simulator(0.0, 6.0, install_to=(log, net))
 
-    activate_group(0.1, t_delete, nl1, nl2, gid=7)
-    activate_group(t_insert, None, nl1, nl2, gid=gid)
+    grp7 = ll_group(nl1, nl2, 7).activate(0.1)
+    if t_delete is not None:
+        grp7.deactivate(t_delete)
+    if t_insert is not None:
+        ll_group(nl1, nl2, gid).activate(t_insert)
     check_link_arch_delays(0.1, ch, attempt_interval=0.6, d_notify_pri=0.3, d_notify_2nd=0.6)
     force_attempts(monkeypatch, ll1, n2=[2, 2, 10000])
     force_attempts(monkeypatch, ll2, n1=[2, 2, 10000])
