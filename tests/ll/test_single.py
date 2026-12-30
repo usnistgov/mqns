@@ -109,16 +109,14 @@ def test_skip_ahead():
 @pytest.mark.parametrize(
     ("qchannel_delay", "t_entangle"),
     [
-        # τ=0.2 for the channel between n0 and n1.
         # Entanglement (including reservation) requires 4τ i.e. 0.8 seconds but the EXTERNAL phase
         # has only 0.6 seconds, so that no entanglement could complete on this channel.
-        (0.2, []),
-        # τ=0.1 for the channel between n2 and n3.
+        pytest.param(0.2, [], id="0.2"),
         # Entanglement (including reservation) requires 4τ i.e. 0.4 seconds.
         # No entanglement occurs in the first EXTERNAL phase window, because reservations are only initiated
         # at the start of each EXTERNAL phase window, not when PathActivateEvent arrives.
         # The PathDeactivateEvent takes effect for the EXTERNAL phase window starting at t=6.0.
-        (0.1, [1.4, 2.4, 3.4, 4.4, 5.4]),
+        pytest.param(0.1, [1.4, 2.4, 3.4, 4.4, 5.4], id="0.1"),
     ],
 )
 def test_timing_sync(qchannel_delay: float, t_entangle: list[float]):

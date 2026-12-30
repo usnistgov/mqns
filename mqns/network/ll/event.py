@@ -50,16 +50,17 @@ class LLActivateEvent(Event):
     ):
         """
         Args:
-            node: Node with :py:class:`~mqns.network.ll.LinkLayer` application.
+            node: Node with :py:class:`~.LinkLayer` application.
             ch: Quantum channel for entanglement generation.
             gid: Group identifier, must be unique per channel and same on both sides.
             q_target: Desired quantity of qubits.
-            qubits: Qubits allocated for the group, must be positive.
+                This can be changed by re-emitting the event for the same group.
             is_primary: True for primary role, False for secondary role.
                 Two nodes on the same channel must take opposite roles.
                 The choice must be consistent for all groups on the same channel.
             on_attempt_success: Callback upon starting a successful attempt.
                 This is only called on the primary node side.
+                This must be consistent for all activations of a group.
         """
         assert q_target > 0
         self.node = node
@@ -92,7 +93,7 @@ class LLDeactivateEvent(Event):
     ):
         """
         Args:
-            node: Node with :py:class:`~mqns.network.ll.LinkLayer` application.
+            node: Node with :py:class:`~.LinkLayer` application.
             ch: Quantum channel for entanglement generation.
             gid: Group identifier, must be unique per channel and same on both sides.
         """

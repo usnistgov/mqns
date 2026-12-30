@@ -39,11 +39,10 @@ class LLGroup2nd(LLGroup[LLEntangleProc2nd]):
         self.ireq_queue = deque()
 
     @override
-    def drain(self) -> Time:
+    def drain(self) -> None:
         # No more reservations would be accepted.
         # Memory qubits for accepted reservations are reset via RESERVE_ABORT handler.
         self.ireq_queue.clear()
-        return self._drain_time(self.proc.simulator.tc)
 
     @override
     def assert_is_drained(self) -> None:
@@ -59,6 +58,8 @@ class LLGroup2nd(LLGroup[LLEntangleProc2nd]):
         self.ireq_queue.clear()
 
     def handle_reserve_req(self, req: ReserveMsg) -> None:
+        if self.q_target == 0:  # draining for deactivation, cannot accept reservation
+            return
         if len(self.ireq_queue) > 0 or not self.try_accept_reservation(req.key):
             # If the queue is non-empty, try_accept_reservation() would not have succeeded.
             # If try_accept_reservation() was unsuccessful, enqueue the request.
@@ -79,9 +80,9 @@ class LLGroup2nd(LLGroup[LLEntangleProc2nd]):
 
         self.log_debug("%s reset mq-addr=%s", req, mq.addr)
         assert qm is None
-        assert mq.state in (QubitState.ACTIVE, QubitState.RESERVED)
+        assert mq.state in (QubitState.ACTIVE, QubitState.RESERVED), f"unexpected state {mq.state}"
         mq.state = QubitState.RAW
-        self.q_dealloc(mq, if_excess=True)
+        self.q_dealloc([mq])
 
     def try_accept_reservation(self, key: str, *, hint: MemoryQubit | None = None) -> bool:
         """
@@ -119,7 +120,7 @@ class LLGroup2nd(LLGroup[LLEntangleProc2nd]):
     def handle_release(self, event: QubitReleasedEvent) -> None:
         self.log_debug("%s processed", event)
         if (
-            not self.q_dealloc(event.qubit, if_excess=True)
+            self.q_dealloc([event.qubit]) == 0
             and self.ireq_queue
             and self.try_accept_reservation(self.ireq_queue[0], hint=event.qubit)
         ):

@@ -4,7 +4,7 @@ Test suite for LinkLayer focused on having multiple groups.
 
 import pytest
 
-from mqns.entity.qchannel import LinkArchSr
+from mqns.entity.qchannel import LinkArchAlways, LinkArchDimBk, LinkArchSr
 from mqns.network.ll import LinkLayer
 from mqns.simulator import Simulator, func_to_event
 from mqns.utils import log
@@ -16,7 +16,7 @@ from .ll_common import check_link_arch_delays, force_attempts, ll_group, make_li
     ("has_gid", "errmsg"),
     [
         pytest.param(None, "channel not activated", id="no-channel"),
-        pytest.param(1, "does not have active group 7", id="no-group"),
+        pytest.param(1, "does not have group 7", id="no-group"),
     ],
 )
 def test_error_gid(has_gid: int | None, errmsg: str):
@@ -126,7 +126,7 @@ def test_q_target():
     """
     net, _, _, (nl1, nl2, nl3) = make_linear(
         3,
-        qchannel_args={"delay": 0.005},
+        qchannel_args={"delay": 0.005, "link_arch": LinkArchAlways(LinkArchDimBk())},
         memory_args={"capacity": 4, "t_cohere": 0.2},
     )
     simulator = Simulator(0.0, 3.0, install_to=(log, net))
@@ -141,7 +141,7 @@ def test_q_target():
             for h in grp1, grp2, grp3:
                 for a, b in (h.src, h.dst), (h.dst, h.src):
                     proc = a.get_app(LinkLayer).entangle_by_peer[b.name]
-                    grp = proc.groups_active.get(h.gid) or proc.groups_draining.get(h.gid)
+                    grp = proc.groups.get(h.gid)
                     if grp is None:
                         actual.append(0)
                     else:
