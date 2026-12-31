@@ -2,13 +2,13 @@
 Link Layer Network Function
 ===========================
 
-This package provides the :py:class:`LinkLayer` application, which implements elementary entanglement generation procedure.
+This package provides the :py:class:`~.ll.LinkLayer` application, which implements elementary entanglement generation procedure.
 
 Interacting with the LinkLayer
 ------------------------------
 
-LinkLayer is activated via :py:class:`LLActivateEvent` and deactivated via :py:class:`LLDeactivateEvent`.
-Typically, these events are sent by a component of :py:class:`~mqns.network.fw.Forwarder`.
+LinkLayer is activated via :py:class:`~.ll.LLActivateEvent` and deactivated via :py:class:`~.ll.LLDeactivateEvent`.
+Typically, these events are sent by a component of :py:class:`~.fw.Forwarder`.
 
 The activation is scoped for a quantum channel connected to a peer node that also runs the LinkLayer application.
 Both LinkLayer applications must be activated at the same time, with one designated as the primary node
@@ -19,9 +19,9 @@ the exactly same one-way latency and zero loss rate.
 Each activation is for a *group* within the quantum channel.
 Each group is allocated a certain quantity of memory qubits.
 The LinkLayer application works with the peer LinkLayer to generate elementary entanglements into these qubits.
-Upon successful generation, the elementary entanglement is delivered via :py:class:`QubitEntangledEvent`,
+Upon successful generation, the elementary entanglement is delivered via :py:class:`~.ll.QubitEntangledEvent`,
 which is typically received by the forwarder.
-When a delivered memory qubit is no longer needed, it must be returned to LinkLayer via :py:class:`QubitReleasedEvent`,
+When a delivered memory qubit is no longer needed, it must be returned to LinkLayer via :py:class:`~.ll.QubitReleasedEvent`,
 so that a new elementary entanglement can be generated using this qubit.
 
 Entanglement Generation Steps
@@ -89,20 +89,43 @@ The secondary node releases its qubit upon receiving this message.
 Internal Architecture
 ---------------------
 
-:py:class:`~mqns.network.ll.entangle_pri.LLGroupPri` implements the entanglement generation steps
+:py:class:`~.ll.entangle_pri.LLGroupPri` implements the entanglement generation steps
 on a specific channel in a specific group as the primary node.
-It maintains :py:attr:`~mqns.network.ll.entangle_pri.LLGroupPri.oreq_table` to record all ongoing reservations
+It maintains :py:attr:`~.ll.entangle_pri.LLGroupPri.oreq_table` to record all ongoing reservations
 since RESERVE_REQ until success notification.
-It is created and owned by :py:class:`~mqns.network.ll.entangle_pri.LLEntangleProcPri` per channel.
+It is created and owned by :py:class:`~.ll.entangle_pri.LLEntangleProcPri` per channel.
 
-:py:class:`~mqns.network.ll.entangle_2nd.LLGroup2nd` implements the entanglement generation steps
+:py:class:`~.ll.entangle_2nd.LLGroup2nd` implements the entanglement generation steps
 on a specific channel in a specific group as the secondary node.
-It maintains :py:attr:`~mqns.network.ll.entangle_2nd.LLGroup2nd.ireq_queue` to record reservations that are
+It maintains :py:attr:`~.ll.entangle_2nd.LLGroup2nd.ireq_queue` to record reservations that are
 not yet accepted due to lack of qubits.
-It is created and owned by :py:class:`~mqns.network.ll.entangle_2nd.LLEntangleProc2nd` per channel.
+It is created and owned by :py:class:`~.ll.entangle_2nd.LLEntangleProc2nd` per channel.
 
 The :py:class:`LinkLayer` class creates and owns the channel entangle procedure objects described above,
 and dispatches messages and events to the correct channel or group.
+
+Activation, Memory Allocation, Deactivation
+-------------------------------------------
+
+:py:class:`~.ll.LLActivateEvent` activates an :py:class:`~.ll.entangle.LLGroup`.
+This may implicitly create :py:class:`~.ll.entangle.LLEntangleProc` for the channel.
+
+Each active group is allocated with a number of :py:class:`MemoryQubits <.memory.MemoryQubit>`,
+tracked in :py:attr:`LLGroup.qubits <.ll.entangle.LLGroup.qubits>`.
+:py:attr:`LLGroup.q_target <.ll.entangle.LLGroup.q_target>` indicates the desired qubit quantity,
+which could be adjusted dynamically by re-emitting :py:class:`~.ll.LLActivateEvent`.
+:py:attr:`LLGroup.q_deficit <.ll.entangle.LLGroup.q_deficit>` returns the *deficit* between actual and desired quantities.
+
+When the *deficit* is positive, the group has too few qubits.
+
+When the *deficit* is negative, the group has too many qubits.
+In this case, whenever a qubit is released and reaches :py:attr:`.QubitState.RAW`, it is deallocated from the group.
+
+:py:class:`~.ll.LLDeactivateEvent` deactivates the group.
+It aborts any abortable reservations and sets :py:attr:`LLGroup.q_target <.ll.entangle.LLGroup.q_target>` to zero
+so that qubits are deallocated as soon as they are released.
+The :py:class:`~.ll.entangle.LLGroup` is deleted when the last qubit is deallocated.
+The :py:class:`~.ll.entangle.LLEntangleProc` is deleted when the last group is deleted.
 """
 
 from mqns.network.ll.counter import LinkLayerCounters

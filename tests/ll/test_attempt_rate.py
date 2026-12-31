@@ -7,7 +7,7 @@ from mqns.network.network import TimingModeSync
 from mqns.simulator import Simulator
 from mqns.utils import log
 
-from .ll_common import activate_group, check_link_arch_delays, force_attempts, make_linear
+from .ll_common import check_link_arch_delays, force_attempts, ll_group, make_linear
 
 
 @pytest.mark.parametrize(
@@ -40,7 +40,7 @@ def test_attempt_rate(
     )
     simulator = Simulator(0.0, 5.0, install_to=(log, net))
 
-    activate_group(0.5, None, nl1, nl2, gid=0, n=2)
+    ll_group(nl1, nl2, 0).activate(0.5, n=2)
     check_link_arch_delays(0.5, ch, attempt_interval=0.2, d_notify_pri=0.2, d_notify_2nd=0.2)
     force_attempts(monkeypatch, ll1, n2=n_attempts)
 
@@ -62,8 +62,8 @@ def test_attempt_rate_abort(monkeypatch: pytest.MonkeyPatch):
     )
     simulator = Simulator(0.0, 5.0, install_to=(log, net))
 
-    activate_group(0.5, 1.2, nl1, nl2, gid=1)
-    activate_group(0.5, None, nl1, nl2, gid=2)
+    ll_group(nl1, nl2, 1).activate(0.5).deactivate(1.2)
+    ll_group(nl1, nl2, 2).activate(0.5)
     force_attempts(monkeypatch, ll1, n2=[3, 3])
 
     simulator.run()
@@ -98,7 +98,7 @@ def test_attempt_rate_sync(monkeypatch: pytest.MonkeyPatch, n_attempts: list[int
     )
     simulator = Simulator(0.0, 6.1, install_to=(log, net))
 
-    activate_group(0.1, 5.9, nl1, nl2, gid=0, n=2)
+    ll_group(nl1, nl2, 0).activate(0.1, n=2).deactivate(5.9)
     check_link_arch_delays(1.0, ch, attempt_interval=0.1, d_notify_pri=0.1, d_notify_2nd=0.1)
     force_attempts(monkeypatch, ll1, n2=n_attempts * 5)
 

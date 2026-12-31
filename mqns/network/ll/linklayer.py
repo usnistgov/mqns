@@ -118,13 +118,13 @@ class LinkLayer(ClassicCommandDispatcherMixin, Application[QNode]):
     @sync_phase_handler(TimingPhase.EXTERNAL, True)
     def sync_external_enter(self) -> None:
         for proc in self.entangle_procs:
-            for grp in proc.groups_active.values():
+            for grp in proc.groups.values():
                 grp.sync_external_enter()
 
     @sync_phase_handler(TimingPhase.EXTERNAL, False)
     def sync_external_exit(self) -> None:
         for proc in self.entangle_procs:
-            for grp in proc.groups_active.values():
+            for grp in proc.groups.values():
                 grp.sync_external_exit()
 
     @sync_phase_handler(TimingPhase.INTERNAL, False)
@@ -186,7 +186,6 @@ class LinkLayer(ClassicCommandDispatcherMixin, Application[QNode]):
         req: ReserveMsg,
         typ: type[P],
         meth: Callable[[G, ReserveMsg], None],
-        allow_draining=False,
     ) -> None:
         pkt_from = pkt.src.name
 
@@ -202,9 +201,7 @@ class LinkLayer(ClassicCommandDispatcherMixin, Application[QNode]):
             return
         proc = unwrap_cast(proc)
 
-        grp = proc.groups_active.get(req.gid)
-        if grp is None and allow_draining:
-            grp = proc.groups_draining.get(req.gid)
+        grp = proc.groups.get(req.gid)
         if grp is None:
             self.log_debug("%s from=%s ignored reason=no-group", req, pkt_from)
             return
@@ -225,7 +222,7 @@ class LinkLayer(ClassicCommandDispatcherMixin, Application[QNode]):
         """
         Secondary node handles ``RESERVE_ABORT`` message from the primary node.
         """
-        self._dispatch_reserve_msg(pkt, msg, LLEntangleProc2nd, LLGroup2nd.handle_reserve_abort, allow_draining=True)
+        self._dispatch_reserve_msg(pkt, msg, LLEntangleProc2nd, LLGroup2nd.handle_reserve_abort)
 
     @classic_cmd_handler("RESERVE_RES")
     @classic_cmd_decoder(ReserveMsg)

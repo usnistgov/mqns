@@ -1,6 +1,7 @@
 import itertools
 from collections import defaultdict, deque
-from typing import override
+from dataclasses import dataclass
+from typing import Self, override
 
 import pytest
 
@@ -18,7 +19,7 @@ from mqns.network.ll import (
     QubitReleasedEvent,
 )
 from mqns.network.network import QuantumNetwork, TimingMode, TimingModeAsync
-from mqns.simulator import event_handler, func_to_event
+from mqns.simulator import Simulator, event_handler, func_to_event
 from mqns.utils import rng
 
 
@@ -115,49 +116,62 @@ def make_linear(
     )
 
 
-def activate_group(
-    t0: float | None,
-    t1: float | None,
-    src: Application[QNode],
-    dst: Application[QNode],
-    *,
-    gid: int,
-    n=1,
-    roles: tuple[bool, bool] = (True, False),
-):
-    """
-    Schedule ``LLActivateEvent`` and ``LLDeactivateEvent``.
+@dataclass
+class _LLGroupHdl:
+    simulator: Simulator
+    src: QNode
+    dst: QNode
+    ch: QuantumChannel
+    gid: int
 
-    Args:
-        t0: When to activate.
-        t1: When to deactivate.
-        src: Any application on the first node, typically the primary node.
-        dst: Any application on the second node, typically the secondary node.
-        gid: Group identifier.
-        n: How many qubits to allocate.
-        roles: Role (pri/2nd) of the src and dst nodes.
-    """
-    simulator = src.simulator
-    ch = src.node.get_qchannel(dst.node)
+    def activate(self, sec: float, *, n=1, roles: tuple[bool, bool] = (True, False)) -> Self:
+        """
+        Schedule LLGroup activation.
 
-    if t0 is not None:
-        t = simulator.time(sec=t0)
-        for node, is_primary in zip((src.node, dst.node), roles, strict=True):
-            simulator.sched(
+        Args:
+            sec: Event timestamp.
+            n: How many qubits to allocate.
+            roles: Role (pri/2nd) of the src and dst nodes.
+        """
+        t = self.simulator.time(sec=sec)
+        for node, is_primary in zip((self.src, self.dst), roles, strict=True):
+            self.simulator.sched(
                 LLActivateEvent(
                     node,
-                    ch,
+                    self.ch,
                     t=t,
-                    gid=gid,
+                    gid=self.gid,
                     q_target=n,
                     is_primary=is_primary,
                 )
             )
+        return self
 
-    if t1 is not None:
-        t = simulator.time(sec=t1)
-        for node in src.node, dst.node:
-            simulator.sched(LLDeactivateEvent(node, ch, t=t, gid=gid))
+    def deactivate(self, sec: float) -> Self:
+        """
+        Schedule LLGroup deactivation.
+
+        Args:
+            sec: Event timestamp.
+            n: How many qubits to allocate.
+            roles: Role (pri/2nd) of the src and dst nodes.
+        """
+        t = self.simulator.time(sec=sec)
+        for node in self.src, self.dst:
+            self.simulator.sched(LLDeactivateEvent(node, self.ch, t=t, gid=self.gid))
+        return self
+
+
+def ll_group(src: Application[QNode], dst: Application[QNode], gid: int) -> _LLGroupHdl:
+    """
+    Create a helper for LLGroup activation and deactivation scheduling.
+
+    Args:
+        src: Any application on the first node, typically the primary node.
+        dst: Any application on the second node, typically the secondary node.
+        gid: Group identifier.
+    """
+    return _LLGroupHdl(src.simulator, src.node, dst.node, src.node.get_qchannel(dst.node), gid)
 
 
 def check_link_arch_delays(

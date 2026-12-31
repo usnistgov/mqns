@@ -158,7 +158,7 @@ class LLGroupPri(LLGroup[LLEntangleProcPri]):
         self.on_attempt_success = on_attempt_success
 
     @override
-    def drain(self) -> Time:
+    def drain(self) -> None:
         proc = self.proc
         now = proc.simulator.tc
 
@@ -188,7 +188,6 @@ class LLGroupPri(LLGroup[LLEntangleProcPri]):
         proc.throttle_remove(aborted)
 
         self.log_debug("GROUP_DRAIN abort-tasks=%s uncancelable-tasks=%s", tasks_aborted, tasks_uncancelable)
-        return self._drain_time(now)
 
     @override
     def assert_is_drained(self) -> None:
@@ -196,6 +195,9 @@ class LLGroupPri(LLGroup[LLEntangleProcPri]):
 
     @override
     def sync_external_enter(self) -> None:
+        if self.q_target == 0:  # draining for deactivation, reservation has been aborted
+            # TODO replace this with q_dealloc
+            return
         # Start reservations on all qubits that are in RAW state.
         for mq in self.qubits.values():
             if mq.state is QubitState.RAW:
@@ -224,6 +226,9 @@ class LLGroupPri(LLGroup[LLEntangleProcPri]):
         self.proc.send_msg(ReserveMsg("RESERVE_REQ", self.gid, mq.key))
 
     def handle_reserve_res(self, req: ReserveMsg) -> None:
+        if self.q_target == 0:  # draining for deactivation, reservation has been aborted
+            return
+
         proc = self.proc
 
         task = self.oreq_table.get(req.key, None)
@@ -336,7 +341,7 @@ class LLGroupPri(LLGroup[LLEntangleProcPri]):
         self.log_debug("%s processed", event)
         if event.is_decoh:
             proc.cnt.n_decoh += 1
-        if self.delete_event.get() is None and proc.node.timing.is_async():
+        if self.q_dealloc([event.qubit]) == 0 and proc.node.timing.is_async():
             self.start_reservation(event.qubit)
 
 

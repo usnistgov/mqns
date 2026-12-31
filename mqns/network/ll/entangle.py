@@ -1,14 +1,15 @@
+import itertools
 from abc import abstractmethod
-from collections.abc import MutableMapping
+from collections.abc import Iterable, MutableMapping
 from typing import TYPE_CHECKING, Any, Final, Literal, NamedTuple, override
 
 from mqns.entity.cchannel import ClassicPacket
-from mqns.entity.memory import MemoryQubit
+from mqns.entity.memory import MemoryQubit, QubitState
 from mqns.entity.node import QNode
 from mqns.entity.qchannel import QuantumChannel
 from mqns.models.epr import Entanglement
 from mqns.network.ll.event import LLActivateEvent, QubitReleasedEvent
-from mqns.simulator import Event, EventHandleSlot, Simulator, Time, func_to_event
+from mqns.simulator import Event, Simulator, Time
 from mqns.utils import LogSelfMixin, unwrap_cast
 
 if TYPE_CHECKING:
@@ -50,16 +51,7 @@ class LLEntangleProc[G: LLGroup[Any]](LogSelfMixin):
     node: Final[QNode]
     peer: Final[QNode]
     _ch_repr: Final[str]  # pri-2nd
-
-    groups_active: Final[MutableMapping[int, G]]
-    """
-    Groups that could initiate entanglements.
-    """
-
-    groups_draining: Final[MutableMapping[int, G]]
-    """
-    Groups that are pending deletion.
-    """
+    groups: Final[MutableMapping[int, G]]
 
     def __init__(self, ll: "LinkLayer", event: LLActivateEvent, *, ch_repr_attrs: tuple[Literal["node", "peer"], ...]):
         self.simulator = ll.simulator
@@ -68,8 +60,7 @@ class LLEntangleProc[G: LLGroup[Any]](LogSelfMixin):
         self.node = ll.node
         self.peer = event.peer
         self._ch_repr = "-".join(getattr(self, attr).name for attr in ch_repr_attrs)
-        self.groups_active = {}
-        self.groups_draining = {}
+        self.groups = {}
 
     def __repr__(self) -> str:
         return f"<{type(self).__name__} {self._ch_repr}>"
@@ -81,61 +72,50 @@ class LLEntangleProc[G: LLGroup[Any]](LogSelfMixin):
     def group_activate(self, event: LLActivateEvent) -> None:
         """Activate a group within the channel."""
         gid = event.gid
-        grp = self.groups_draining.pop(gid, None)
-        if grp:
-            grp.delete_event.cancel()
-            assert len(grp.qubits) == event.q_target, "changing q_target is not supported"
-        else:
+        grp = self.groups.get(gid)
+        if grp is None:
             grp = self._group_create(event)
-            self._group_alloc_qubits(grp, event.q_target)
+            self.groups[gid] = grp
 
-        if gid in self.groups_active:
-            raise ValueError(f"{self} already has active group {gid}")
-        self.groups_active[gid] = grp
-        grp.log_debug("GROUP_ACTIVATE qubits=%s", list(grp.qubits.keys()))
+        grp.q_target = event.q_target
+        deficit = grp.q_deficit
+        grp.log_debug("GROUP_ACTIVATE q_target=%s q_deficit=%s all-addrs=%s", grp.q_target, deficit, list(grp.qubits.keys()))
+        if deficit < 0:
+            grp.q_dealloc("auto")
+        elif deficit > 0:
+            grp.q_alloc("auto")
+            if len(grp.qubits) != grp.q_target:
+                raise RuntimeError(f"{grp} has insufficient qubit allocation")
+
         if self.node.timing.is_async():
             grp.sync_external_enter()
 
     @abstractmethod
     def _group_create(self, event: LLActivateEvent) -> G: ...
 
-    def _group_alloc_qubits(self, grp: "LLGroup", q_target: int) -> None:
-        qubits = list(self.node.memory.find(lambda q, _: q.addr not in self.ll.group_by_mq))
-        if len(qubits) < q_target:
-            raise RuntimeError(f"{grp} has insufficient qubit allocation")
-        qubits = qubits[:q_target]
-
-        for mq, _ in qubits:
-            grp.qubits[mq.addr] = mq
-            self.ll.group_by_mq[mq.addr] = grp
-
     def group_deactivate(self, gid: int) -> None:
         """Deactivate a group within the channel."""
         try:
-            grp = self.groups_active.pop(gid)
+            grp = self.groups[gid]
         except LookupError:
-            raise ValueError(f"{self} does not have active group {gid}") from None
-        self.groups_draining[gid] = grp
+            raise ValueError(f"{self} does not have group {gid}") from None
 
-        t_delete = grp.drain()
-        self.simulator.sched(delete_event := func_to_event(t_delete, self._group_delete, gid))
-        grp.delete_event.set(delete_event)
-        grp.log_debug("GROUP_DEACTIVATE t_delete=%s", t_delete)
+        grp.q_target = 0
+        grp.log_debug(
+            "GROUP_DEACTIVATE q_target=%s q_deficit=%s all-addrs=%s", grp.q_target, grp.q_deficit, list(grp.qubits.keys())
+        )
+        grp.drain()
+        grp.q_dealloc("auto")
 
-    def _group_delete(self, gid: int) -> None:
-        """Delete a group, scheduled when its draining is complete."""
-        try:
-            grp = self.groups_draining.pop(gid)
-        except LookupError:
-            raise ValueError(f"{self} does not have draining group {gid}") from None
-
-        grp.delete_event.cancel()
-        for mq in grp.qubits.values():
-            mq_grp = self.ll.group_by_mq.pop(mq.addr)
-            assert mq_grp is grp, f"qubit {mq.addr} is prematurely reallocated to {mq_grp}"
+    def group_delete_if_empty(self, grp: "LLGroup") -> None:
+        """Delete the group if it is empty."""
+        if grp.q_target > 0 or len(grp.qubits) > 0:
+            return
 
         grp.assert_is_drained()
-        if len(self.groups_active) + len(self.groups_draining) == 0:
+        del self.groups[grp.gid]
+
+        if len(self.groups) == 0:
             self.ll.channel_delete(self)
 
 
@@ -150,33 +130,103 @@ class LLGroup[P: LLEntangleProc[Any]](LogSelfMixin):
     gid: Final[int]
     """Group identifier."""
 
-    delete_event: Final[EventHandleSlot]
-    """Delayed deletion event."""
+    q_target: int
+    """Desired quantity of qubits."""
 
     qubits: Final[MutableMapping[int, MemoryQubit]]
+    """Allocated qubits, keyed by :py:attr:`.MemoryQubit.addr`."""
 
     def __init__(self, proc: P, gid: int):
         self.proc = proc
         self.gid = gid
-        self.delete_event = EventHandleSlot()
         self.qubits = {}
 
     def __repr__(self) -> str:
         return f"<{type(self).__name__} {self.proc._ch_repr}, {self.gid}>"
 
-    @abstractmethod
-    def drain(self) -> Time:
+    @property
+    def q_deficit(self) -> int:
         """
-        Start draining the group during deactivation.
+        Desired quantity of qubits minus allocated quantity of qubits.
+        If positive, more qubits should be allocated to this group.
+        If negative, released qubits should be deallocated from this group.
+        """
+        return self.q_target - len(self.qubits)
+
+    def q_alloc(self, qubits: Iterable[MemoryQubit] | Literal["auto"]) -> int:
+        """
+        Allocate qubit(s) to the group as long as :py:attr:`.q_deficit` is positive.
+
+        Args:
+            qubits: Qubits not allocated to any group.
+                    "auto" means all unallocated qubits.
 
         Returns:
-            When would draining be complete so the group can be deleted.
+            How many qubits allocated.
         """
+        proc = self.proc
+        deficit = self.q_deficit
+        if deficit <= 0:
+            return 0
 
-    def _drain_time(self, since: Time) -> Time:
-        # Drain duration is currently set to t_cohere.
-        # This could be shortened as the procedure improves.
-        return since + self.proc.node.memory.t_cohere
+        if qubits == "auto":
+            qubits = (mq for mq, _ in proc.node.memory.find(lambda q, _: q.addr not in proc.ll.group_by_mq))
+        qubits = itertools.islice(qubits, deficit)
+        addrs: list[int] = []
+        for mq in qubits:
+            addrs.append(mq.addr)
+            self.qubits[mq.addr] = mq
+            proc.ll.group_by_mq[mq.addr] = self
+
+        self.log_debug(
+            "Q_ALLOC addrs=%s q_target=%s q_deficit=%s all-addrs=%s",
+            addrs,
+            self.q_target,
+            self.q_deficit,
+            list(self.qubits.keys()),
+        )
+        return len(addrs)
+
+    def q_dealloc(self, qubits: Iterable[MemoryQubit] | Literal["auto"]) -> int:
+        """
+        Deallocate qubit(s) from the group as long as :py:attr:`.q_deficit` is negative.
+        If the group is being deactivated (:py:attr:`.q_target` is zero),
+        deallocating the last qubit deletes the group.
+
+        Args:
+            qubits: Qubits allocated to this group in RAW state.
+                    "auto" means all allocated qubits in RAW state.
+
+        Returns:
+            How many qubits deallocated.
+        """
+        proc = self.proc
+        excess = -self.q_deficit
+        if excess <= 0:
+            proc.group_delete_if_empty(self)
+            return 0
+
+        if qubits == "auto":
+            qubits = (mq for mq in self.qubits.values() if mq.state is QubitState.RAW)
+        addrs = [mq.addr for mq in itertools.islice(qubits, excess)]
+        for addr in addrs:
+            del self.qubits[addr]
+            mq_grp = proc.ll.group_by_mq.pop(addr)
+            assert mq_grp is self, f"qubit {addr} is prematurely reallocated to {mq_grp}"
+
+        self.log_debug(
+            "Q_DEALLOC addrs=%s q_target=%s q_deficit=%s all-addrs=%s",
+            addrs,
+            self.q_target,
+            self.q_deficit,
+            list(self.qubits.keys()),
+        )
+        proc.group_delete_if_empty(self)
+        return len(addrs)
+
+    @abstractmethod
+    def drain(self) -> None:
+        """Start group deactivation by canceling any tasks that are cancelable."""
 
     @abstractmethod
     def assert_is_drained(self) -> None:
